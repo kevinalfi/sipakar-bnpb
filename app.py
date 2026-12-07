@@ -12,6 +12,17 @@ from tensorflow.keras.preprocessing.sequence import pad_sequences
 st.set_page_config(
     page_title="SIPAKAR-BNPB | LSTM & GRU Karhutla",
     layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# Kurangi padding atas bawaan Streamlit agar dashboard lebih lega
+st.markdown(
+    """
+    <style>
+        .block-container { padding-top: 1.2rem; padding-bottom: 1rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 BASE_DIR = Path(__file__).parent
@@ -126,7 +137,6 @@ def petakan_provinsi(lokasi_str: str, teks: str = "", default_prov: str = "Kalim
 
 def buat_entri_dashboard(idx: int, teks: str, provinsi: str, jenis_lahan: str, label: str, probs, nama_model: str):
     info_loc = PROVINSI_KOORD[provinsi]
-    # Geser koordinat sedikit agar beberapa titik di provinsi sama tidak bertumpuk persis
     jitter_lat = ((idx % 5) - 2) * 0.14
     jitter_lng = ((idx % 4) - 1.5) * 0.16
 
@@ -196,36 +206,22 @@ def build_dashboard_html(extra_items: list, sertakan_dummy: bool = True) -> str:
     return html
 
 
-def render_prediction_card(nama_model: str, label: str, probs):
-    st.subheader(f"Hasil Model {nama_model}")
-    if label == "Tinggi":
-        st.error(f"Tingkat Risiko: **{label}**")
-    elif label == "Sedang":
-        st.warning(f"Tingkat Risiko: **{label}**")
-    else:
-        st.success(f"Tingkat Risiko: **{label}**")
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Rendah", f"{probs[0]*100:.1f}%")
-    c2.metric("Sedang", f"{probs[1]*100:.1f}%")
-    c3.metric("Tinggi", f"{probs[2]*100:.1f}%")
-
-
 if "laporan_baru" not in st.session_state:
     st.session_state["laporan_baru"] = []
+if "hasil_terakhir" not in st.session_state:
+    st.session_state["hasil_terakhir"] = None
 
 df_dataset = load_dataset()
 model_lstm, model_gru, tokenizer, config = load_assets()
 
-tab1, tab2 = st.tabs(["Klasifikasi Teks (LSTM & GRU)", "Dashboard SIPAKAR-BNPB"])
-
-with tab1:
-    st.title("Klasifikasi Risiko Karhutla Berbasis Teks (LSTM vs GRU)")
-    st.caption("Input manual atau ambil langsung dari Dataset_karhutla_kelompok_XdanThreads.xlsx, lalu kirim ke Dashboard.")
+# ==================== SIDEBAR: KLASIFIKASI LSTM & GRU + DATASET EXCEL ====================
+with st.sidebar:
+    st.header("Klasifikasi Teks (LSTM & GRU)")
+    st.caption("Hasil prediksi langsung masuk ke peta & antrean Dashboard di sebelah kanan.")
 
     sumber_mode = st.radio(
-        "Sumber Teks Laporan",
-        ["Input Manual", "Ambil dari Dataset Excel (.xlsx)"] if df_dataset is not None else ["Input Manual"],
+        "Sumber Teks",
+        ["Input Manual", "Dari Dataset Excel"] if df_dataset is not None else ["Input Manual"],
         horizontal=True,
     )
 
@@ -233,140 +229,116 @@ with tab1:
     default_teks = ""
     default_prov = "Kalimantan Tengah"
 
-    if sumber_mode == "Ambil dari Dataset Excel (.xlsx)" and df_dataset is not None:
-        f_col1, f_col2 = st.columns([1, 2])
-        with f_col1:
-            filter_risiko = st.selectbox("Filter Label Asli Dataset", ["Semua", "Tinggi", "Sedang", "Rendah"])
-            df_tampil = df_dataset if filter_risiko == "Semua" else df_dataset[df_dataset["TINGKAT RISIKO"] == filter_risiko]
-            baris_idx = st.number_input("Pilih Nomor Baris", min_value=0, max_value=max(0, len(df_tampil) - 1), value=0, step=1)
+    if sumber_mode == "Dari Dataset Excel" and df_dataset is not None:
+        filter_risiko = st.selectbox("Filter Label Dataset", ["Semua", "Tinggi", "Sedang", "Rendah"])
+        df_tampil = df_dataset if filter_risiko == "Semua" else df_dataset[df_dataset["TINGKAT RISIKO"] == filter_risiko]
+        baris_idx = st.number_input("Baris ke-", min_value=0, max_value=max(0, len(df_tampil) - 1), value=0, step=1)
         row_pilih = df_tampil.iloc[int(baris_idx)]
         default_kat = str(row_pilih["KATEGORI"]) if str(row_pilih["KATEGORI"]) in ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"] else "Kejadian Karhutla"
         default_teks = str(row_pilih["TEKS"])
         default_prov = petakan_provinsi(str(row_pilih["LOKASI"]), default_teks)
-        with f_col2:
-            st.info(f"**Data Asli Excel** — Lokasi: `{row_pilih['LOKASI']}` | Kategori: `{row_pilih['KATEGORI']}` | Label Asli: **`{row_pilih['TINGKAT RISIKO']}`**")
+        st.caption(f"Asli Excel: `{row_pilih['LOKASI']}` | Label: **{row_pilih['TINGKAT RISIKO']}**")
 
-    col1, col2 = st.columns([1, 2])
-    with col1:
-        kategori = st.selectbox(
-            "Kategori Laporan",
-            ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
-            index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(default_kat),
-        )
-        provinsi_pilih = st.selectbox(
-            "Lokasi Provinsi",
-            list(PROVINSI_KOORD.keys()),
-            index=list(PROVINSI_KOORD.keys()).index(default_prov),
-        )
-        jenis_lahan = st.radio("Jenis Lahan", ["Gambut", "Mineral"], horizontal=True)
-        pilihan_model = st.radio("Model Klasifikasi", ["Bandingkan LSTM & GRU", "LSTM", "GRU"], horizontal=False)
-    with col2:
-        teks_input = st.text_area(
-            "Teks Laporan Masyarakat (X / Threads)",
-            value=default_teks,
-            placeholder="Contoh: URGENT!! Api merambat cepat di area gambut Kalimantan Tengah dekat permukiman warga...",
-            height=190,
-        )
-        kirim_ke_dash = st.checkbox("Otomatis kirim hasil prediksi ke Dashboard SIPAKAR-BNPB", value=True)
+    kategori = st.selectbox(
+        "Kategori Laporan",
+        ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
+        index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(default_kat),
+    )
+    provinsi_pilih = st.selectbox(
+        "Provinsi",
+        list(PROVINSI_KOORD.keys()),
+        index=list(PROVINSI_KOORD.keys()).index(default_prov),
+    )
+    jenis_lahan = st.radio("Jenis Lahan", ["Gambut", "Mineral"], horizontal=True)
+    pilihan_model = st.radio("Model", ["Bandingkan LSTM & GRU", "LSTM", "GRU"], horizontal=False)
 
-    if st.button("Prediksi Tingkat Risiko", type="primary"):
+    teks_input = st.text_area(
+        "Teks Laporan (X / Threads)",
+        value=default_teks,
+        placeholder="Contoh: URGENT!! Api merambat cepat di area gambut Kalimantan Tengah...",
+        height=110,
+    )
+
+    if st.button("Prediksi & Kirim ke Dashboard", type="primary", use_container_width=True):
         if not teks_input.strip():
-            st.warning("Silakan masukkan teks laporan terlebih dahulu.")
+            st.warning("Masukkan teks laporan terlebih dahulu.")
         else:
             prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
-
             if pilihan_model == "Bandingkan LSTM & GRU":
-                res_col1, res_col2 = st.columns(2)
-                lbl_l, prb_l, fg = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+                lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
                 lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
-                with res_col1:
-                    render_prediction_card("LSTM", lbl_l, prb_l)
-                with res_col2:
-                    render_prediction_card("GRU", lbl_g, prb_g)
+                st.session_state["hasil_terakhir"] = {"mode": "both", "lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
                 label_utama, probs_utama, model_utama = lbl_l, prb_l, "LSTM"
             elif pilihan_model == "LSTM":
-                lbl_l, prb_l, fg = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
-                render_prediction_card("LSTM", lbl_l, prb_l)
+                lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+                st.session_state["hasil_terakhir"] = {"mode": "LSTM", "lstm": (lbl_l, prb_l)}
                 label_utama, probs_utama, model_utama = lbl_l, prb_l, "LSTM"
             else:
-                lbl_g, prb_g, fg = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
-                render_prediction_card("GRU", lbl_g, prb_g)
+                lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+                st.session_state["hasil_terakhir"] = {"mode": "GRU", "gru": (lbl_g, prb_g)}
                 label_utama, probs_utama, model_utama = lbl_g, prb_g, "GRU"
 
-            if kirim_ke_dash:
-                entri = buat_entri_dashboard(
-                    len(st.session_state["laporan_baru"]) + 1,
-                    teks_input,
-                    prov_final,
-                    jenis_lahan,
-                    label_utama,
-                    probs_utama,
-                    model_utama,
-                )
-                st.session_state["laporan_baru"].insert(0, entri)
-                st.info(f"Laporan masuk ke Dashboard SIPAKAR-BNPB ({prov_final}, {label_utama})! Buka tab **Dashboard SIPAKAR-BNPB**.")
-
-            with st.expander("Lihat teks hasil preprocessing (FITUR_GABUNGAN)"):
-                st.code(fg, language="text")
-
-with tab2:
-    if df_dataset is not None:
-        with st.expander("Muat Laporan Langsung dari Dataset Excel ke Dashboard (Prediksi Batch LSTM/GRU)", expanded=False):
-            bc1, bc2, bc3, bc4 = st.columns([1, 1, 1, 1])
-            with bc1:
-                jml_batch = st.slider("Jumlah sampel acak", min_value=5, max_value=30, value=12, step=1)
-            with bc2:
-                model_batch = st.selectbox("Model Batch", ["LSTM", "GRU"])
-            with bc3:
-                sertakan_awal = st.checkbox("Gabung data hotspots.json", value=True)
-            with bc4:
-                if st.button("Proses & Tampilkan ke Dashboard", type="primary"):
-                    sampel = df_dataset.sample(n=jml_batch, random_state=None).reset_index(drop=True)
-                    mdl = model_lstm if model_batch == "LSTM" else model_gru
-                    th = config["th_lstm"] if model_batch == "LSTM" else config["th_gru"]
-                    lbls, prbs, _ = predict_batch(
-                        sampel["KATEGORI"].fillna("").tolist(),
-                        sampel["TEKS"].tolist(),
-                        mdl,
-                        tokenizer,
-                        config["max_len"],
-                        th,
-                    )
-                    batch_entries = []
-                    for i, row in sampel.iterrows():
-                        prov = petakan_provinsi(str(row["LOKASI"]), str(row["TEKS"]))
-                        lahan = "Gambut" if "Kalimantan" in prov or prov in ["Riau", "Jambi", "Sumatera Selatan", "Papua Selatan"] else "Mineral"
-                        batch_entries.append(
-                            buat_entri_dashboard(
-                                i + 1,
-                                str(row["TEKS"]),
-                                prov,
-                                lahan,
-                                lbls[i],
-                                prbs[i],
-                                model_batch,
-                            )
-                        )
-                    st.session_state["laporan_baru"] = batch_entries
-                    st.rerun()
-    else:
-        sertakan_awal = True
-        st.caption("Tip: Upload `Dataset_karhutla_kelompok_XdanThreads.xlsx` ke repo untuk mengaktifkan prediksi langsung dari dataset.")
-
-    top_bar1, top_bar2 = st.columns([4, 1])
-    with top_bar1:
-        jml_baru = len(st.session_state["laporan_baru"])
-        if jml_baru > 0:
-            st.success(f"Terkoneksi dengan model: **{jml_baru} laporan hasil prediksi LSTM/GRU** aktif di Dashboard.")
-        else:
-            st.info("Menampilkan data awal. Prediksi teks di Tab 1 atau gunakan **Muat Laporan dari Dataset Excel** di atas.")
-    with top_bar2:
-        if st.button("Reset Dashboard") and st.session_state["laporan_baru"]:
-            st.session_state["laporan_baru"] = []
+            entri = buat_entri_dashboard(
+                len(st.session_state["laporan_baru"]) + 1,
+                teks_input,
+                prov_final,
+                jenis_lahan,
+                label_utama,
+                probs_utama,
+                model_utama,
+            )
+            st.session_state["laporan_baru"].insert(0, entri)
             st.rerun()
 
-    dashboard_html = build_dashboard_html(
-        st.session_state["laporan_baru"],
-        sertakan_dummy=sertakan_awal if df_dataset is not None else True,
-    )
-    components.html(dashboard_html, height=980, scrolling=True)
+    hasil = st.session_state["hasil_terakhir"]
+    if hasil:
+        st.divider()
+        if "lstm" in hasil:
+            l_lbl, l_prb = hasil["lstm"]
+            st.markdown(f"**LSTM:** `{l_lbl}` ({max(l_prb)*100:.1f}%)")
+        if "gru" in hasil:
+            g_lbl, g_prb = hasil["gru"]
+            st.markdown(f"**GRU:** `{g_lbl}` ({max(g_prb)*100:.1f}%)")
+
+    if df_dataset is not None:
+        st.divider()
+        st.subheader("Simulasi Batch Excel")
+        jml_batch = st.slider("Jumlah sampel acak", min_value=5, max_value=25, value=10, step=1)
+        model_batch = st.selectbox("Model Batch", ["LSTM", "GRU"])
+        sertakan_awal = st.checkbox("Gabung data hotspots.json", value=True)
+        if st.button("Muat Batch ke Dashboard", use_container_width=True):
+            sampel = df_dataset.sample(n=jml_batch, random_state=None).reset_index(drop=True)
+            mdl = model_lstm if model_batch == "LSTM" else model_gru
+            th = config["th_lstm"] if model_batch == "LSTM" else config["th_gru"]
+            lbls, prbs, _ = predict_batch(
+                sampel["KATEGORI"].fillna("").tolist(),
+                sampel["TEKS"].tolist(),
+                mdl,
+                tokenizer,
+                config["max_len"],
+                th,
+            )
+            batch_entries = []
+            for i, row in sampel.iterrows():
+                prov = petakan_provinsi(str(row["LOKASI"]), str(row["TEKS"]))
+                lahan = "Gambut" if "Kalimantan" in prov or prov in ["Riau", "Jambi", "Sumatera Selatan", "Papua Selatan"] else "Mineral"
+                batch_entries.append(
+                    buat_entri_dashboard(i + 1, str(row["TEKS"]), prov, lahan, lbls[i], prbs[i], model_batch)
+                )
+            st.session_state["laporan_baru"] = batch_entries
+            st.rerun()
+    else:
+        sertakan_awal = True
+
+    if st.session_state["laporan_baru"]:
+        if st.button("Reset Laporan Tambahan", use_container_width=True):
+            st.session_state["laporan_baru"] = []
+            st.session_state["hasil_terakhir"] = None
+            st.rerun()
+
+# ==================== AREA UTAMA: LANGSUNG TAMPIL DASHBOARD SIPAKAR-BNPB ====================
+dashboard_html = build_dashboard_html(
+    st.session_state["laporan_baru"],
+    sertakan_dummy=sertakan_awal,
+)
+components.html(dashboard_html, height=1020, scrolling=True)
