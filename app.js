@@ -1,528 +1,344 @@
-// Ubah ke endpoint FastAPI/Flask jika backend Python aktif
-const SUMBER_DATA = 'data/hotspots.json';
+import json
+import pickle
+import re
+from pathlib import Path
 
-const dataCadangan = [
-  { id: 'HS-01', kecamatan: 'Kec. Sebangau Kuala', kabupaten: 'Pulang Pisau', provinsi: 'Kalimantan Tengah', wilayah: 'Kalimantan', lat: -2.85, lng: 114.15, confidence: 96, frp: 92.4, jenisLahan: 'Gambut', kedalamanGambut: 3.8, jarakPermukiman: 1.6, kecepatanAngin: 26, luasEstimasi: 168.5, akurasiPenanganan: 94, status: 'Belum Ditangani' },
-  { id: 'HS-02', kecamatan: 'Kec. Tulung Selapan', kabupaten: 'Ogan Komering Ilir', provinsi: 'Sumatera Selatan', wilayah: 'Sumatera', lat: -3.15, lng: 105.32, confidence: 94, frp: 86.2, jenisLahan: 'Gambut', kedalamanGambut: 3.4, jarakPermukiman: 1.9, kecepatanAngin: 23, luasEstimasi: 145.0, akurasiPenanganan: 92, status: 'Belum Ditangani' },
-  { id: 'HS-03', kecamatan: 'Kec. Matan Hilir Selatan', kabupaten: 'Ketapang', provinsi: 'Kalimantan Barat', wilayah: 'Kalimantan', lat: -1.85, lng: 110.45, confidence: 91, frp: 79.5, jenisLahan: 'Gambut', kedalamanGambut: 2.9, jarakPermukiman: 2.3, kecepatanAngin: 21, luasEstimasi: 118.2, akurasiPenanganan: 90, status: 'Belum Ditangani' },
-  { id: 'HS-04', kecamatan: 'Kec. Tanah Putih', kabupaten: 'Rokan Hilir', provinsi: 'Riau', wilayah: 'Sumatera', lat: 1.65, lng: 100.95, confidence: 89, frp: 74.8, jenisLahan: 'Gambut', kedalamanGambut: 2.6, jarakPermukiman: 2.8, kecepatanAngin: 19, luasEstimasi: 96.4, akurasiPenanganan: 89, status: 'Belum Ditangani' },
-  { id: 'HS-05', kecamatan: 'Kec. Liang Anggang', kabupaten: 'Banjarbaru', provinsi: 'Kalimantan Selatan', wilayah: 'Kalimantan', lat: -3.42, lng: 114.75, confidence: 88, frp: 68.0, jenisLahan: 'Gambut', kedalamanGambut: 1.8, jarakPermukiman: 1.4, kecepatanAngin: 22, luasEstimasi: 74.0, akurasiPenanganan: 91, status: 'Belum Ditangani' },
-  { id: 'HS-06', kecamatan: 'Kec. Muara Kaman', kabupaten: 'Kutai Kartanegara', provinsi: 'Kalimantan Timur', wilayah: 'Kalimantan', lat: -0.35, lng: 116.65, confidence: 84, frp: 61.5, jenisLahan: 'Gambut', kedalamanGambut: 2.1, jarakPermukiman: 4.2, kecepatanAngin: 17, luasEstimasi: 63.8, akurasiPenanganan: 87, status: 'Belum Ditangani' },
-  { id: 'HS-07', kecamatan: 'Kec. Animha', kabupaten: 'Merauke', provinsi: 'Papua Selatan', wilayah: 'Papua', lat: -7.85, lng: 140.25, confidence: 85, frp: 58.3, jenisLahan: 'Gambut', kedalamanGambut: 1.5, jarakPermukiman: 5.4, kecepatanAngin: 24, luasEstimasi: 82.0, akurasiPenanganan: 86, status: 'Belum Ditangani' },
-  { id: 'HS-08', kecamatan: 'Kec. Parigi Selatan', kabupaten: 'Parigi Moutong', provinsi: 'Sulawesi Tengah', wilayah: 'Sulawesi-Maluku', lat: -0.88, lng: 120.15, confidence: 81, frp: 49.2, jenisLahan: 'Mineral', kedalamanGambut: 0, jarakPermukiman: 2.6, kecepatanAngin: 20, luasEstimasi: 41.5, akurasiPenanganan: 88, status: 'Belum Ditangani' },
-  { id: 'HS-09', kecamatan: 'Kec. Banyuputih', kabupaten: 'Situbondo', provinsi: 'Jawa Timur', wilayah: 'Jawa-Nusra', lat: -7.82, lng: 114.38, confidence: 79, frp: 44.6, jenisLahan: 'Mineral', kedalamanGambut: 0, jarakPermukiman: 3.1, kecepatanAngin: 25, luasEstimasi: 34.2, akurasiPenanganan: 90, status: 'Belum Ditangani' },
-  { id: 'HS-10', kecamatan: 'Kec. Pandawai', kabupaten: 'Sumba Timur', provinsi: 'Nusa Tenggara Timur', wilayah: 'Jawa-Nusra', lat: -9.75, lng: 120.28, confidence: 76, frp: 39.8, jenisLahan: 'Mineral', kedalamanGambut: 0, jarakPermukiman: 3.9, kecepatanAngin: 27, luasEstimasi: 48.6, akurasiPenanganan: 85, status: 'Belum Ditangani' }
-];
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+import tensorflow as tf
+from tensorflow.keras.preprocessing.sequence import pad_sequences
 
-const state = {
-  semuaData: [],
-  terpilihId: null,
-  zonaWaktu: 'Asia/Jakarta',
-  zoom: 1,
-  panX: 0,
-  panY: 0,
-  totalDisposisi: 0,
-  bobot: {
-    gambut: 30,
-    frp: 25,
-    jarak: 20,
-    angin: 15,
-    conf: 10
-  }
-};
+st.set_page_config(
+    page_title="SIPAKAR-BNPB | LSTM & GRU Karhutla",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-const trenHarian = [
-  { hari: 'Sab', jumlah: 18 },
-  { hari: 'Min', jumlah: 24 },
-  { hari: 'Sen', jumlah: 21 },
-  { hari: 'Sel', jumlah: 31 },
-  { hari: 'Rab', jumlah: 38 },
-  { hari: 'Kam', jumlah: 45 },
-  { hari: 'Jum', jumlah: 52 }
-];
+# Kurangi padding atas bawaan Streamlit agar dashboard lebih lega
+st.markdown(
+    """
+    <style>
+        .block-container { padding-top: 1.2rem; padding-bottom: 1rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-const fokusPeta = {
-  'SEMUA': { zoom: 1, x: 0, y: 0 },
-  'Kalimantan': { zoom: 2.3, x: -490, y: -165 },
-  'Sumatera': { zoom: 2.1, x: -75, y: -155 },
-  'Jawa-Nusra': { zoom: 2.2, x: -520, y: -440 },
-  'Sulawesi-Maluku': { zoom: 2.3, x: -830, y: -195 },
-  'Papua': { zoom: 2.2, x: -1150, y: -275 }
-};
+BASE_DIR = Path(__file__).parent
 
-function updateJam() {
-  const sekarang = new Date();
-  const jamStr = sekarang.toLocaleTimeString('id-ID', {
-    timeZone: state.zonaWaktu,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  }).replace(/\./g, ':');
-
-  const tglStr = sekarang.toLocaleDateString('id-ID', {
-    timeZone: state.zonaWaktu,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  });
-
-  document.getElementById('jam-live').textContent = jamStr;
-  document.getElementById('tanggal-live').textContent = tglStr;
+PROVINSI_KOORD = {
+    "Kalimantan Tengah": {"kabupaten": "Pulang Pisau", "wilayah": "Kalimantan", "lat": -2.25, "lng": 113.92},
+    "Kalimantan Barat": {"kabupaten": "Ketapang", "wilayah": "Kalimantan", "lat": -1.55, "lng": 110.25},
+    "Kalimantan Selatan": {"kabupaten": "Banjarbaru", "wilayah": "Kalimantan", "lat": -3.44, "lng": 114.83},
+    "Kalimantan Timur": {"kabupaten": "Kutai Kartanegara", "wilayah": "Kalimantan", "lat": -0.45, "lng": 116.95},
+    "Kalimantan Utara": {"kabupaten": "Bulungan", "wilayah": "Kalimantan", "lat": 2.85, "lng": 117.35},
+    "Riau": {"kabupaten": "Rokan Hilir", "wilayah": "Sumatera", "lat": 1.45, "lng": 101.20},
+    "Jambi": {"kabupaten": "Muaro Jambi", "wilayah": "Sumatera", "lat": -1.61, "lng": 103.61},
+    "Sumatera Selatan": {"kabupaten": "Ogan Komering Ilir", "wilayah": "Sumatera", "lat": -3.35, "lng": 104.85},
+    "Sumatera Utara": {"kabupaten": "Labuhanbatu", "wilayah": "Sumatera", "lat": 2.10, "lng": 99.85},
+    "Jawa Timur": {"kabupaten": "Situbondo", "wilayah": "Jawa-Nusra", "lat": -7.75, "lng": 114.02},
+    "Nusa Tenggara Timur": {"kabupaten": "Sumba Timur", "wilayah": "Jawa-Nusra", "lat": -9.65, "lng": 120.26},
+    "Sulawesi Tengah": {"kabupaten": "Parigi Moutong", "wilayah": "Sulawesi-Maluku", "lat": -0.92, "lng": 120.12},
+    "Papua Selatan": {"kabupaten": "Merauke", "wilayah": "Papua", "lat": -8.10, "lng": 140.40},
 }
 
-// Perhitungan skor keparahan berbobot (skala 0-100)
-function hitungSkor(item) {
-  const b = state.bobot;
-  const totalBobot = b.gambut + b.frp + b.jarak + b.angin + b.conf;
 
-  const nilaiGambut = item.jenisLahan === 'Gambut'
-    ? Math.min(100, 65 + (item.kedalamanGambut * 9))
-    : 25;
-  const nilaiFrp = Math.min(100, (item.frp / 100) * 100);
-  const nilaiJarak = Math.max(10, Math.min(100, ((8 - item.jarakPermukiman) / 7) * 100));
-  const nilaiAngin = Math.min(100, (item.kecepatanAngin / 30) * 100);
-  const nilaiConf = Math.min(100, item.confidence);
+@st.cache_resource
+def load_assets():
+    model_lstm = tf.keras.models.load_model(BASE_DIR / "model_lstm.keras")
+    model_gru = tf.keras.models.load_model(BASE_DIR / "model_gru.keras")
 
-  const pGambut = (nilaiGambut * b.gambut) / totalBobot;
-  const pFrp = (nilaiFrp * b.frp) / totalBobot;
-  const pJarak = (nilaiJarak * b.jarak) / totalBobot;
-  const pAngin = (nilaiAngin * b.angin) / totalBobot;
-  const pConf = (nilaiConf * b.conf) / totalBobot;
+    tok_path = BASE_DIR / "tokenizer.pkl"
+    if not tok_path.exists():
+        tok_path = BASE_DIR / "tokenizer.pickle"
+    with open(tok_path, "rb") as f:
+        tokenizer = pickle.load(f)
 
-  const skor = Math.round(pGambut + pFrp + pJarak + pAngin + pConf);
-  const kategori = skor >= 80 ? 'P1' : skor >= 60 ? 'P2' : 'P3';
+    cfg_path = BASE_DIR / "model_config.json"
+    if cfg_path.exists():
+        config = json.loads(cfg_path.read_text(encoding="utf-8"))
+    else:
+        config = {"max_len": 53, "th_lstm": [0.45, 0.65], "th_gru": [0.45, 0.65]}
 
-  return {
-    skor,
-    kategori,
-    rincian: [
-      { label: 'Kerawanan Lahan Gambut', nilai: Math.round(nilaiGambut), poin: pGambut.toFixed(1), bobot: Math.round((b.gambut / totalBobot) * 100) },
-      { label: 'Intensitas Panas (FRP)', nilai: Math.round(nilaiFrp), poin: pFrp.toFixed(1), bobot: Math.round((b.frp / totalBobot) * 100) },
-      { label: 'Kedekatan Permukiman', nilai: Math.round(nilaiJarak), poin: pJarak.toFixed(1), bobot: Math.round((b.jarak / totalBobot) * 100) },
-      { label: 'Kecepatan Angin', nilai: Math.round(nilaiAngin), poin: pAngin.toFixed(1), bobot: Math.round((b.angin / totalBobot) * 100) },
-      { label: 'Kepercayaan Deteksi', nilai: Math.round(nilaiConf), poin: pConf.toFixed(1), bobot: Math.round((b.conf / totalBobot) * 100) }
-    ]
-  };
-}
+    return model_lstm, model_gru, tokenizer, config
 
-// Evaluasi kecocokan jenis armada terhadap karakteristik lokasi
-function hitungAkurasiArmada(item, armada) {
-  const gambutDalam = item.jenisLahan === 'Gambut' && item.kedalamanGambut >= 2.5;
-  const kategori = item.hasil.kategori;
 
-  if (gambutDalam) {
-    if (armada.includes('Water Bombing')) return 96;
-    if (armada.includes('Modifikasi Cuaca')) return 79;
-    return 62;
-  }
+@st.cache_data
+def load_dataset():
+    xlsx_path = BASE_DIR / "Dataset_karhutla_kelompok_XdanThreads.xlsx"
+    if not xlsx_path.exists():
+        return None
+    df = pd.read_excel(xlsx_path)
+    df = df.dropna(subset=["TEKS", "TINGKAT RISIKO"]).drop_duplicates().reset_index(drop=True)
+    return df
 
-  if (kategori === 'P1' || kategori === 'P2') {
-    if (armada.includes('Water Bombing')) return 92;
-    if (armada.includes('Tim Reaksi Cepat')) return 89;
-    return 75;
-  }
 
-  if (armada.includes('Tim Reaksi Cepat')) return 95;
-  if (armada.includes('Modifikasi Cuaca')) return 81;
-  return 71;
-}
+def clean_text(text: str) -> str:
+    text = str(text).lower()
+    text = re.sub(r"https?://\S+|www\.\S+", " ", text)
+    text = re.sub(r"@\w+", " ", text)
+    text = text.replace("#", " ")
+    text = re.sub(r"[^a-zA-Z0-9\s]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
 
-function updateInfoAkurasiArmada(item) {
-  if (!item) return;
-  const armada = document.getElementById('pilih-armada').value;
-  const akurasi = hitungAkurasiArmada(item, armada);
-  const el = document.getElementById('detail-akurasi-armada');
 
-  const label = akurasi >= 90 ? 'Sangat Tepat' : akurasi >= 78 ? 'Cukup Tepat' : 'Kurang Efektif';
-  el.textContent = `${akurasi}% (${label})`;
-  el.className = `font-mono font-bold ${
-    akurasi >= 90 ? 'text-emerald-700' : akurasi >= 78 ? 'text-amber-600' : 'text-red-600'
-  }`;
-}
+def predict_batch(kategoris, tekss, model, tokenizer, max_len: int, thresholds):
+    fitur_list = [f"{clean_text(k)} {clean_text(t)}".strip() for k, t in zip(kategoris, tekss)]
+    seqs = tokenizer.texts_to_sequences(fitur_list)
+    pads = pad_sequences(seqs, maxlen=max_len, padding="post", truncating="post")
+    probs_all = model.predict(pads, verbose=0)
 
-function koordinatKeSvg(lat, lng) {
-  const x = 60 + ((lng - 95) / 46) * 815;
-  const y = 65 + ((6 - lat) / 17) * 280;
-  return { x, y };
-}
+    th_rendah, th_sedang = thresholds
+    labels = []
+    for p in probs_all:
+        if p[0] >= th_rendah:
+            labels.append("Rendah")
+        elif p[1] >= th_sedang:
+            labels.append("Sedang")
+        else:
+            labels.append("Tinggi")
+    return labels, probs_all, fitur_list
 
-function ambilDataTersaring() {
-  const fPrioritas = document.getElementById('filter-prioritas').value;
-  const fWilayah = document.getElementById('filter-wilayah').value;
-  const fLahan = document.getElementById('filter-lahan').value;
-  const kataKunci = document.getElementById('input-cari').value.trim().toLowerCase();
 
-  return state.semuaData
-    .map(item => ({ ...item, hasil: hitungSkor(item) }))
-    .filter(item => {
-      if (fPrioritas !== 'SEMUA' && item.hasil.kategori !== fPrioritas) return false;
-      if (fWilayah !== 'SEMUA' && item.wilayah !== fWilayah) return false;
-      if (fLahan !== 'SEMUA' && item.jenisLahan !== fLahan) return false;
-      if (kataKunci) {
-        const teks = `${item.kecamatan} ${item.kabupaten} ${item.provinsi}`.toLowerCase();
-        if (!teks.includes(kataKunci)) return false;
-      }
-      return true;
-    })
-    .sort((a, b) => b.hasil.skor - a.hasil.skor);
-}
+def predict_risk(kategori: str, teks: str, model, tokenizer, max_len: int, thresholds):
+    labels, probs_all, fitur_list = predict_batch([kategori], [teks], model, tokenizer, max_len, thresholds)
+    return labels[0], probs_all[0], fitur_list[0]
 
-function renderKpi(daftar) {
-  const kritis = daftar.filter(d => d.hasil.kategori === 'P1').length;
-  const totalLuas = daftar.reduce((sum, d) => sum + d.luasEstimasi, 0);
-  const luasGambut = daftar
-    .filter(d => d.jenisLahan === 'Gambut')
-    .reduce((sum, d) => sum + d.luasEstimasi, 0);
-  const persenGambut = totalLuas > 0 ? Math.round((luasGambut / totalLuas) * 100) : 0;
 
-  const rataAkurasi = daftar.length > 0
-    ? (daftar.reduce((sum, d) => sum + (d.akurasiPenanganan || 88), 0) / daftar.length).toFixed(1)
-    : '0.0';
+def petakan_provinsi(lokasi_str: str, teks: str = "", default_prov: str = "Kalimantan Tengah") -> str:
+    gabung = f"{lokasi_str} {teks}".lower()
+    for prov in PROVINSI_KOORD:
+        if prov.lower() in gabung:
+            return prov
+    if "tegah" in gabung or "kalteng" in gabung or "palangka" in gabung or "pangkalan bun" in gabung:
+        return "Kalimantan Tengah"
+    if "kalbar" in gabung or "pontianak" in gabung:
+        return "Kalimantan Barat"
+    if "kalsel" in gabung or "banjarmasin" in gabung or "banjarbaru" in gabung:
+        return "Kalimantan Selatan"
+    if "kaltim" in gabung or "berau" in gabung or "samarinda" in gabung:
+        return "Kalimantan Timur"
+    if "kaltara" in gabung:
+        return "Kalimantan Utara"
+    if "sumsel" in gabung or "palembang" in gabung:
+        return "Sumatera Selatan"
+    if "sumut" in gabung or "medan" in gabung:
+        return "Sumatera Utara"
+    if "pekanbaru" in gabung:
+        return "Riau"
+    if "kalimantan" in gabung or "borneo" in gabung:
+        return "Kalimantan Tengah"
+    if "sumatera" in gabung or "sumatra" in gabung:
+        return "Riau"
+    return default_prov
 
-  document.getElementById('kpi-total').textContent = daftar.length;
-  document.getElementById('kpi-kritis').textContent = kritis;
-  document.getElementById('kpi-luas').textContent = `${totalLuas.toFixed(1)} Ha`;
-  document.getElementById('kpi-gambut').textContent = `${persenGambut}% Gambut`;
-  document.getElementById('kpi-akurasi').textContent = `${rataAkurasi}%`;
-  document.getElementById('kpi-disposisi').textContent = `${state.totalDisposisi} Terdisposisi`;
-}
 
-function renderAntrean(daftar) {
-  const wadah = document.getElementById('daftar-antrean');
-  document.getElementById('jumlah-antrean').textContent = `${daftar.length} lokasi`;
+def buat_entri_dashboard(idx: int, teks: str, provinsi: str, jenis_lahan: str, label: str, probs, nama_model: str):
+    info_loc = PROVINSI_KOORD[provinsi]
+    jitter_lat = ((idx % 5) - 2) * 0.14
+    jitter_lng = ((idx % 4) - 1.5) * 0.16
 
-  if (!daftar.length) {
-    wadah.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Tidak ada lokasi yang sesuai filter.</div>`;
-    return;
-  }
+    if label == "Tinggi":
+        conf, frp, kedalaman, jarak, angin, luas = 97, 94.0, 3.6 if jenis_lahan == "Gambut" else 0, 1.3, 27, 155.0
+    elif label == "Sedang":
+        conf, frp, kedalaman, jarak, angin, luas = 84, 62.0, 2.0 if jenis_lahan == "Gambut" else 0, 3.2, 18, 65.0
+    else:
+        conf, frp, kedalaman, jarak, angin, luas = 72, 32.0, 0.8 if jenis_lahan == "Gambut" else 0, 5.5, 11, 22.0
 
-  if (!daftar.some(d => d.id === state.terpilihId)) {
-    state.terpilihId = daftar[0].id;
-  }
-
-  wadah.innerHTML = daftar.map((item, idx) => {
-    const aktif = item.id === state.terpilihId ? 'terpilih' : '';
-    const warnaBadge = item.hasil.kategori === 'P1'
-      ? 'bg-red-100 text-red-700'
-      : item.hasil.kategori === 'P2'
-        ? 'bg-orange-100 text-orange-700'
-        : 'bg-amber-100 text-amber-800';
-
-    return `
-      <div class="item-antrean p-3 ${aktif}" data-id="${item.id}">
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="font-mono text-xs font-bold text-slate-400">#${idx + 1}</span>
-            <div>
-              <div class="text-xs font-bold text-slate-900">${item.kecamatan}</div>
-              <div class="text-[11px] text-slate-500">${item.kabupaten}, ${item.provinsi}</div>
-            </div>
-          </div>
-          <span class="font-mono text-xs font-extrabold px-2 py-0.5 rounded ${warnaBadge}">
-            ${item.hasil.skor}
-          </span>
-        </div>
-        <div class="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-          <span>${item.jenisLahan} • ${item.luasEstimasi} Ha</span>
-          <span class="${item.status === 'Terdisposisi' ? 'text-emerald-600 font-semibold' : ''}">
-            ${item.status} (${item.akurasiPenanganan || 88}%)
-          </span>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  wadah.querySelectorAll('.item-antrean').forEach(el => {
-    el.addEventListener('click', () => {
-      state.terpilihId = el.dataset.id;
-      renderSemua();
-    });
-  });
-}
-
-function renderPeta(daftar) {
-  const layerTitik = document.getElementById('layer-titik');
-  const tampilRadius = document.getElementById('toggle-radius').checked;
-
-  layerTitik.innerHTML = daftar.map(item => {
-    const { x, y } = koordinatKeSvg(item.lat, item.lng);
-    const terpilih = item.id === state.terpilihId;
-    const warna = item.hasil.kategori === 'P1'
-      ? '#ef4444'
-      : item.hasil.kategori === 'P2'
-        ? '#f97316'
-        : '#facc15';
-    const radiusInti = terpilih ? 6.5 : 4.8;
-
-    return `
-      <g class="titik-api" data-id="${item.id}" transform="translate(${x.toFixed(1)}, ${y.toFixed(1)})">
-        ${tampilRadius ? `<circle r="15" fill="none" stroke="#38bdf8" stroke-width="0.7" stroke-dasharray="2 2" opacity="0.65" />` : ''}
-        <circle r="${radiusInti + 3}" fill="${warna}" class="lingkaran-denyut" />
-        <circle r="${radiusInti}" fill="${warna}" stroke="${terpilih ? '#ffffff' : '#0f172a'}" stroke-width="${terpilih ? 2 : 1.2}" />
-        ${terpilih ? `<text y="-11" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">${item.kecamatan.replace('Kec. ', '')}</text>` : ''}
-      </g>
-    `;
-  }).join('');
-
-  layerTitik.querySelectorAll('.titik-api').forEach(el => {
-    el.addEventListener('click', () => {
-      state.terpilihId = el.dataset.id;
-      renderSemua();
-    });
-  });
-}
-
-function renderDetail(daftar) {
-  const item = daftar.find(d => d.id === state.terpilihId);
-  if (!item) return;
-
-  const { skor, kategori, rincian } = item.hasil;
-  const badgeKat = document.getElementById('detail-kategori');
-  badgeKat.textContent = kategori === 'P1' ? 'KRITIS P1' : kategori === 'P2' ? 'TINGGI P2' : 'SEDANG P3';
-  badgeKat.className = `text-[11px] font-bold px-2 py-0.5 rounded ${
-    kategori === 'P1' ? 'bg-red-100 text-red-700' : kategori === 'P2' ? 'bg-orange-100 text-orange-700' : 'bg-amber-100 text-amber-800'
-  }`;
-
-  const badgeStatus = document.getElementById('detail-status');
-  badgeStatus.textContent = item.status;
-  badgeStatus.className = `text-[11px] font-semibold px-2 py-0.5 rounded ${
-    item.status === 'Terdisposisi' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
-  }`;
-
-  document.getElementById('detail-kode').textContent = item.id;
-  document.getElementById('detail-kecamatan').textContent = item.kecamatan;
-  document.getElementById('detail-wilayah').textContent = `${item.kabupaten}, Prov. ${item.provinsi}`;
-  document.getElementById('detail-koordinat').textContent = `${item.lat.toFixed(3)}°, ${item.lng.toFixed(3)}° • FRP ${item.frp} MW`;
-  document.getElementById('detail-skor').textContent = skor;
-  document.getElementById('detail-luas').textContent = `${item.luasEstimasi} Ha`;
-  document.getElementById('detail-lahan').textContent = item.jenisLahan === 'Gambut'
-    ? `Gambut (${item.kedalamanGambut} m)`
-    : 'Tanah Mineral';
-  document.getElementById('detail-jarak').textContent = `${item.jarakPermukiman} km`;
-  document.getElementById('detail-angin').textContent = `${item.kecepatanAngin} km/jam`;
-
-  document.getElementById('rincian-kriteria').innerHTML = rincian.map(r => `
-    <div>
-      <div class="flex justify-between text-[11px] mb-1">
-        <span class="text-slate-600 font-medium">${r.label} <span class="text-slate-400">(${r.bobot}%)</span></span>
-        <span class="font-mono font-bold text-slate-800">+${r.poin}</span>
-      </div>
-      <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-        <div class="h-full bg-orange-500 rounded-full" style="width: ${r.nilai}%"></div>
-      </div>
-    </div>
-  `).join('');
-
-  let saran = 'Siagakan posko kecamatan untuk patroli darat dan pemantauan sebaran asap berkala.';
-  if (kategori === 'P1' && item.jenisLahan === 'Gambut') {
-    saran = `Kerahkan helikopter water bombing segera untuk pembasahan gambut sedalam ${item.kedalamanGambut} m serta buat sekat bakar guna melindungi permukiman berjarak ${item.jarakPermukiman} km.`;
-  } else if (kategori === 'P1' || kategori === 'P2') {
-    saran = `Turunkan Tim Reaksi Cepat (TRC) dengan pompa bertekanan tinggi dan koordinasikan suplai embung terdekat sebelum angin ${item.kecepatanAngin} km/jam memperluas kepala api.`;
-  }
-  document.getElementById('detail-rekomendasi').textContent = saran;
-
-  updateInfoAkurasiArmada(item);
-}
-
-function renderGrafikTren() {
-  const maxVal = Math.max(...trenHarian.map(t => t.jumlah));
-  document.getElementById('grafik-tren').innerHTML = trenHarian.map((t, i) => {
-    const tinggi = Math.round((t.jumlah / maxVal) * 100);
-    const warna = i === trenHarian.length - 1 ? 'bg-orange-600' : 'bg-slate-700';
-    return `
-      <div class="flex flex-col items-center gap-1 h-full justify-end">
-        <span class="text-[10px] font-mono font-bold text-slate-600">${t.jumlah}</span>
-        <div class="w-full ${warna} rounded-t transition-all" style="height: ${tinggi}%"></div>
-        <span class="text-[10px] text-slate-500">${t.hari}</span>
-      </div>
-    `;
-  }).join('');
-}
-
-function terapkanTransformPeta() {
-  const vp = document.getElementById('viewport-peta');
-  vp.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
-}
-
-function renderSemua() {
-  const daftar = ambilDataTersaring();
-  renderKpi(daftar);
-  renderAntrean(daftar);
-  renderPeta(daftar);
-  renderDetail(daftar);
-}
-
-function eksporCsv() {
-  const daftar = ambilDataTersaring();
-  const header = ['Peringkat', 'ID', 'Kecamatan', 'Kabupaten', 'Provinsi', 'Jenis Lahan', 'Luas (Ha)', 'Skor', 'Prioritas', 'Akurasi (%)', 'Status'];
-  const baris = daftar.map((d, i) => [
-    i + 1, d.id, `"${d.kecamatan}"`, `"${d.kabupaten}"`, `"${d.provinsi}"`,
-    d.jenisLahan, d.luasEstimasi, d.hasil.skor, d.hasil.kategori, d.akurasiPenanganan || 88, d.status
-  ].join(','));
-
-  const blob = new Blob([[header.join(','), ...baris].join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `prioritas_karhutla_bnpb_${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-}
-
-function pasangEvent() {
-  document.querySelectorAll('.btn-zona').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.btn-zona').forEach(b => b.classList.remove('aktif'));
-      btn.classList.add('aktif');
-      state.zonaWaktu = btn.dataset.zona;
-      updateJam();
-    });
-  });
-
-  ['filter-prioritas', 'filter-wilayah', 'filter-lahan'].forEach(id => {
-    document.getElementById(id).addEventListener('change', renderSemua);
-  });
-  document.getElementById('input-cari').addEventListener('input', renderSemua);
-
-  document.getElementById('toggle-gambut').addEventListener('change', e => {
-    document.getElementById('layer-gambut').style.display = e.target.checked ? 'inline' : 'none';
-  });
-  document.getElementById('toggle-radius').addEventListener('change', renderSemua);
-
-  document.querySelectorAll('.btn-fokus').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.btn-fokus').forEach(b => b.classList.remove('aktif'));
-      btn.classList.add('aktif');
-      const target = fokusPeta[btn.dataset.fokus];
-      state.zoom = target.zoom;
-      state.panX = target.x;
-      state.panY = target.y;
-      terapkanTransformPeta();
-    });
-  });
-
-  document.getElementById('zoom-in').addEventListener('click', () => {
-    state.zoom = Math.min(3.5, +(state.zoom + 0.3).toFixed(1));
-    terapkanTransformPeta();
-  });
-  document.getElementById('zoom-out').addEventListener('click', () => {
-    state.zoom = Math.max(1, +(state.zoom - 0.3).toFixed(1));
-    if (state.zoom === 1) { state.panX = 0; state.panY = 0; }
-    terapkanTransformPeta();
-  });
-  document.getElementById('zoom-reset').addEventListener('click', () => {
-    state.zoom = 1;
-    state.panX = 0;
-    state.panY = 0;
-    terapkanTransformPeta();
-  });
-
-  // Fitur geser (drag-to-pan) pada peta
-  const svgPeta = document.getElementById('peta-indonesia');
-  let sedangGeser = false;
-  let awalX = 0, awalY = 0;
-
-  svgPeta.addEventListener('mousedown', e => {
-    if (e.target.closest('.titik-api')) return;
-    sedangGeser = true;
-    awalX = e.clientX - state.panX;
-    awalY = e.clientY - state.panY;
-  });
-  window.addEventListener('mousemove', e => {
-    if (!sedangGeser) return;
-    state.panX = e.clientX - awalX;
-    state.panY = e.clientY - awalY;
-    terapkanTransformPeta();
-  });
-  window.addEventListener('mouseup', () => {
-    sedangGeser = false;
-  });
-
-  document.getElementById('pilih-armada').addEventListener('change', () => {
-    const daftar = ambilDataTersaring();
-    const item = daftar.find(d => d.id === state.terpilihId);
-    updateInfoAkurasiArmada(item);
-  });
-
-  document.getElementById('btn-disposisi').addEventListener('click', () => {
-    const daftar = ambilDataTersaring();
-    const item = daftar.find(d => d.id === state.terpilihId);
-    if (!item) return;
-
-    const armada = document.getElementById('pilih-armada').value;
-    const akurasi = hitungAkurasiArmada(item, armada);
-    const dataAsli = state.semuaData.find(d => d.id === item.id);
-
-    if (dataAsli) {
-      if (dataAsli.status !== 'Terdisposisi') {
-        dataAsli.status = 'Terdisposisi';
-        state.totalDisposisi += 1;
-      }
-      dataAsli.akurasiPenanganan = akurasi;
+    prob_max = round(float(max(probs)) * 100)
+    cuplikan = teks.strip().replace("\n", " ")[:48] + ("..." if len(teks.strip()) > 48 else "")
+    return {
+        "id": f"NLP-{idx:02d}",
+        "kecamatan": f"[{nama_model}: {label}] {cuplikan}",
+        "kabupaten": info_loc["kabupaten"],
+        "provinsi": provinsi,
+        "wilayah": info_loc["wilayah"],
+        "lat": info_loc["lat"] + jitter_lat,
+        "lng": info_loc["lng"] + jitter_lng,
+        "confidence": conf,
+        "frp": frp,
+        "jenisLahan": jenis_lahan,
+        "kedalamanGambut": kedalaman,
+        "jarakPermukiman": jarak,
+        "kecepatanAngin": angin,
+        "luasEstimasi": luas,
+        "akurasiPenanganan": prob_max,
+        "status": f"Prediksi {nama_model}: {label} ({prob_max}%)",
     }
 
-    const log = document.getElementById('log-disposisi');
-    if (log.querySelector('.italic')) log.innerHTML = '';
-    const waktu = document.getElementById('jam-live').textContent;
-    log.insertAdjacentHTML(
-      'afterbegin',
-      `<li><span class="font-mono text-slate-400">[${waktu}]</span> <b>${item.kecamatan}</b> → ${armada} <span class="font-mono font-semibold text-emerald-700">[Akurasi ${akurasi}%]</span></li>`
-    );
-    renderSemua();
-  });
 
-  const modal = document.getElementById('modal-bobot');
-  document.getElementById('btn-buka-bobot').addEventListener('click', () => {
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-  });
-  document.getElementById('btn-tutup-bobot').addEventListener('click', () => {
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-  });
+def read_first_existing(candidates):
+    for name in candidates:
+        p = BASE_DIR / name
+        if p.exists():
+            return p.read_text(encoding="utf-8")
+    return ""
 
-  const keys = ['gambut', 'frp', 'jarak', 'angin', 'conf'];
-  keys.forEach(k => {
-    const slider = document.getElementById(`range-${k}`);
-    slider.addEventListener('input', () => {
-      document.getElementById(`val-${k}`).textContent = `${slider.value}%`;
-    });
-  });
 
-  document.getElementById('btn-reset-bobot').addEventListener('click', () => {
-    const def = { gambut: 30, frp: 25, jarak: 20, angin: 15, conf: 10 };
-    keys.forEach(k => {
-      document.getElementById(`range-${k}`).value = def[k];
-      document.getElementById(`val-${k}`).textContent = `${def[k]}%`;
-    });
-  });
+def build_dashboard_html(extra_items: list, sertakan_dummy: bool = True) -> str:
+    html = read_first_existing(["index.html"])
+    css = read_first_existing(["style.css", "css/style.css"])
+    js = read_first_existing(["app.js", "data.js", "js/app.js"])
+    hotspots_raw = read_first_existing(["hotspots.json", "app.json", "data/hotspots.json"])
 
-  document.getElementById('btn-terapkan-bobot').addEventListener('click', () => {
-    keys.forEach(k => {
-      state.bobot[k] = Number(document.getElementById(`range-${k}`).value);
-    });
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-    renderSemua();
-  });
+    base_data = json.loads(hotspots_raw) if (hotspots_raw and sertakan_dummy) else []
+    combined_data = extra_items + base_data
+    combined_json = json.dumps(combined_data, ensure_ascii=False)
 
-  document.getElementById('btn-ekspor').addEventListener('click', eksporCsv);
-}
+    if css:
+        html = html.replace('<link rel="stylesheet" href="css/style.css" />', f"<style>{css}</style>")
+        html = html.replace('<link rel="stylesheet" href="style.css" />', f"<style>{css}</style>")
 
-async function init() {
-  updateJam();
-  setInterval(updateJam, 1000);
-  renderGrafikTren();
-  pasangEvent();
+    if js:
+        js = js.replace(
+            "const res = await fetch(SUMBER_DATA);\n    state.semuaData = await res.json();",
+            f"state.semuaData = {combined_json};",
+        )
+        js = js.replace(
+            "const res = await fetch(SUMBER_DATA);",
+            f"state.semuaData = {combined_json}; if (false)",
+        )
+        html = html.replace('<script src="js/app.js"></script>', f"<script>{js}</script>")
+        html = html.replace('<script src="app.js"></script>', f"<script>{js}</script>")
+        html = html.replace('<script src="data.js"></script>', f"<script>{js}</script>")
+    return html
 
-  try {
-    const res = await fetch(SUMBER_DATA);
-    state.semuaData = await res.json();
-  } catch (err) {
-    state.semuaData = dataCadangan;
-  }
 
-  renderSemua();
-}
+if "laporan_baru" not in st.session_state:
+    st.session_state["laporan_baru"] = []
+if "hasil_terakhir" not in st.session_state:
+    st.session_state["hasil_terakhir"] = None
 
-init();
+df_dataset = load_dataset()
+model_lstm, model_gru, tokenizer, config = load_assets()
+
+# ==================== SIDEBAR: KLASIFIKASI LSTM & GRU + DATASET EXCEL ====================
+with st.sidebar:
+    st.header("Klasifikasi Teks (LSTM & GRU)")
+    st.caption("Hasil prediksi langsung masuk ke peta & antrean Dashboard di sebelah kanan.")
+
+    sumber_mode = st.radio(
+        "Sumber Teks",
+        ["Input Manual", "Dari Dataset Excel"] if df_dataset is not None else ["Input Manual"],
+        horizontal=True,
+    )
+
+    default_kat = "Kejadian Karhutla"
+    default_teks = ""
+    default_prov = "Kalimantan Tengah"
+
+    if sumber_mode == "Dari Dataset Excel" and df_dataset is not None:
+        filter_risiko = st.selectbox("Filter Label Dataset", ["Semua", "Tinggi", "Sedang", "Rendah"])
+        df_tampil = df_dataset if filter_risiko == "Semua" else df_dataset[df_dataset["TINGKAT RISIKO"] == filter_risiko]
+        baris_idx = st.number_input("Baris ke-", min_value=0, max_value=max(0, len(df_tampil) - 1), value=0, step=1)
+        row_pilih = df_tampil.iloc[int(baris_idx)]
+        default_kat = str(row_pilih["KATEGORI"]) if str(row_pilih["KATEGORI"]) in ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"] else "Kejadian Karhutla"
+        default_teks = str(row_pilih["TEKS"])
+        default_prov = petakan_provinsi(str(row_pilih["LOKASI"]), default_teks)
+        st.caption(f"Asli Excel: `{row_pilih['LOKASI']}` | Label: **{row_pilih['TINGKAT RISIKO']}**")
+
+    kategori = st.selectbox(
+        "Kategori Laporan",
+        ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
+        index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(default_kat),
+    )
+    provinsi_pilih = st.selectbox(
+        "Provinsi",
+        list(PROVINSI_KOORD.keys()),
+        index=list(PROVINSI_KOORD.keys()).index(default_prov),
+    )
+    jenis_lahan = st.radio("Jenis Lahan", ["Gambut", "Mineral"], horizontal=True)
+    pilihan_model = st.radio("Model", ["Bandingkan LSTM & GRU", "LSTM", "GRU"], horizontal=False)
+
+    teks_input = st.text_area(
+        "Teks Laporan (X / Threads)",
+        value=default_teks,
+        placeholder="Contoh: URGENT!! Api merambat cepat di area gambut Kalimantan Tengah...",
+        height=110,
+    )
+
+    if st.button("Prediksi & Kirim ke Dashboard", type="primary", use_container_width=True):
+        if not teks_input.strip():
+            st.warning("Masukkan teks laporan terlebih dahulu.")
+        else:
+            prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
+            if pilihan_model == "Bandingkan LSTM & GRU":
+                lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+                lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+                st.session_state["hasil_terakhir"] = {"mode": "both", "lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
+                label_utama, probs_utama, model_utama = lbl_l, prb_l, "LSTM"
+            elif pilihan_model == "LSTM":
+                lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+                st.session_state["hasil_terakhir"] = {"mode": "LSTM", "lstm": (lbl_l, prb_l)}
+                label_utama, probs_utama, model_utama = lbl_l, prb_l, "LSTM"
+            else:
+                lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+                st.session_state["hasil_terakhir"] = {"mode": "GRU", "gru": (lbl_g, prb_g)}
+                label_utama, probs_utama, model_utama = lbl_g, prb_g, "GRU"
+
+            entri = buat_entri_dashboard(
+                len(st.session_state["laporan_baru"]) + 1,
+                teks_input,
+                prov_final,
+                jenis_lahan,
+                label_utama,
+                probs_utama,
+                model_utama,
+            )
+            st.session_state["laporan_baru"].insert(0, entri)
+            st.rerun()
+
+    hasil = st.session_state["hasil_terakhir"]
+    if hasil:
+        st.divider()
+        if "lstm" in hasil:
+            l_lbl, l_prb = hasil["lstm"]
+            st.markdown(f"**LSTM:** `{l_lbl}` ({max(l_prb)*100:.1f}%)")
+        if "gru" in hasil:
+            g_lbl, g_prb = hasil["gru"]
+            st.markdown(f"**GRU:** `{g_lbl}` ({max(g_prb)*100:.1f}%)")
+
+    if df_dataset is not None:
+        st.divider()
+        st.subheader("Simulasi Batch Excel")
+        jml_batch = st.slider("Jumlah sampel acak", min_value=5, max_value=25, value=10, step=1)
+        model_batch = st.selectbox("Model Batch", ["LSTM", "GRU"])
+        sertakan_awal = st.checkbox("Gabung data hotspots.json", value=True)
+        if st.button("Muat Batch ke Dashboard", use_container_width=True):
+            sampel = df_dataset.sample(n=jml_batch, random_state=None).reset_index(drop=True)
+            mdl = model_lstm if model_batch == "LSTM" else model_gru
+            th = config["th_lstm"] if model_batch == "LSTM" else config["th_gru"]
+            lbls, prbs, _ = predict_batch(
+                sampel["KATEGORI"].fillna("").tolist(),
+                sampel["TEKS"].tolist(),
+                mdl,
+                tokenizer,
+                config["max_len"],
+                th,
+            )
+            batch_entries = []
+            for i, row in sampel.iterrows():
+                prov = petakan_provinsi(str(row["LOKASI"]), str(row["TEKS"]))
+                lahan = "Gambut" if "Kalimantan" in prov or prov in ["Riau", "Jambi", "Sumatera Selatan", "Papua Selatan"] else "Mineral"
+                batch_entries.append(
+                    buat_entri_dashboard(i + 1, str(row["TEKS"]), prov, lahan, lbls[i], prbs[i], model_batch)
+                )
+            st.session_state["laporan_baru"] = batch_entries
+            st.rerun()
+    else:
+        sertakan_awal = True
+
+    if st.session_state["laporan_baru"]:
+        if st.button("Reset Laporan Tambahan", use_container_width=True):
+            st.session_state["laporan_baru"] = []
+            st.session_state["hasil_terakhir"] = None
+            st.rerun()
+
+# ==================== AREA UTAMA: LANGSUNG TAMPIL DASHBOARD SIPAKAR-BNPB ====================
+dashboard_html = build_dashboard_html(
+    st.session_state["laporan_baru"],
+    sertakan_dummy=sertakan_awal,
+)
+components.html(dashboard_html, height=1020, scrolling=True)
