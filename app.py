@@ -242,12 +242,11 @@ if "draft_lahan" not in st.session_state:
 df_dataset = load_dataset()
 model_lstm, model_gru, tokenizer, config = load_assets()
 
-# ==================== SIDEBAR OPERASIONAL BNPB (RINGKAS & MUDAH DIPAKAI) ====================
+# ==================== SIDEBAR OPERASIONAL BNPB (RINGKAS + KOMPARASI LSTM vs GRU) ====================
 with st.sidebar:
     st.title("Input Laporan Masuk")
     st.caption("Masukkan laporan masyarakat atau lapangan untuk diprioritaskan otomatis di Dashboard.")
 
-    # Tombol isi cepat untuk demo / simulasi petugas
     pilih_contoh = st.selectbox("Contoh Cepat (Opsional)", ["— Tulis Manual —"] + list(CONTOH_CEPAT.keys()))
     if pilih_contoh != "— Tulis Manual —":
         ck, cp, cl, ct = CONTOH_CEPAT[pilih_contoh]
@@ -287,8 +286,10 @@ with st.sidebar:
         else:
             prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
             lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
-            st.session_state["hasil_terakhir"] = {"lstm": (lbl_l, prb_l)}
+            lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+            st.session_state["hasil_terakhir"] = {"lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
 
+            # Model terbaik (LSTM: Akurasi 79,67%, Macro F1 0,77) dikirim ke antrean Dashboard
             entri = buat_entri_dashboard(
                 len(st.session_state["laporan_baru"]) + 1,
                 teks_input,
@@ -303,12 +304,10 @@ with st.sidebar:
 
     if st.session_state["hasil_terakhir"]:
         l_lbl, l_prb = st.session_state["hasil_terakhir"]["lstm"]
-        if l_lbl == "Tinggi":
-            st.error(f"Hasil Analisis: **Risiko {l_lbl}** ({max(l_prb)*100:.0f}%) — Masuk Antrean Prioritas")
-        elif l_lbl == "Sedang":
-            st.warning(f"Hasil Analisis: **Risiko {l_lbl}** ({max(l_prb)*100:.0f}%) — Masuk Antrean Pantauan")
-        else:
-            st.success(f"Hasil Analisis: **Risiko {l_lbl}** ({max(l_prb)*100:.0f}%) — Kondisi Terkendali")
+        g_lbl, g_prb = st.session_state["hasil_terakhir"]["gru"]
+        st.success(f"**Model Utama (LSTM):** Risiko **{l_lbl}** ({max(l_prb)*100:.1f}%)")
+        st.info(f"**Pembanding (GRU):** Risiko **{g_lbl}** ({max(g_prb)*100:.1f}%)")
+        st.caption("Model terbaik: **LSTM** (Akurasi uji 79,67%, Macro F1 0,77 vs GRU 79,34%, Macro F1 0,75).")
 
     if st.session_state["laporan_baru"]:
         if st.button("Bersihkan Laporan Baru", use_container_width=True):
@@ -316,7 +315,6 @@ with st.sidebar:
             st.session_state["hasil_terakhir"] = None
             st.rerun()
 
-    # Menu lanjutan tersembunyi agar tidak membingungkan petugas operasional
     st.divider()
     sertakan_awal = True
     with st.expander("Mode Pengujian Dataset & Bandingkan GRU"):
