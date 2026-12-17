@@ -11,14 +11,39 @@ from tensorflow.keras.preprocessing.sequence import pad_sequences
 
 st.set_page_config(
     page_title="SIPAKAR-BNPB | Sistem Prioritas Penanganan Karhutla",
-    layout="wide",   
+    layout="wide",
     initial_sidebar_state="expanded",
 )
 
 st.markdown(
     """
     <style>
-        .block-container { padding-top: 1rem; padding-bottom: 1rem; }
+        /* Area aplikasi Streamlit */
+        .block-container {
+            max-width: 100% !important;
+            padding: 0.65rem 1rem 1.5rem 1rem !important;
+        }
+        [data-testid="stSidebar"] {
+            min-width: 330px;
+            max-width: 360px;
+        }
+        [data-testid="stSidebar"] > div:first-child {
+            padding-top: 1.1rem;
+        }
+        [data-testid="stSidebar"] .stTextArea textarea {
+            min-height: 130px;
+        }
+        [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+            gap: 0.7rem;
+        }
+        /* Hilangkan ruang atas bawaan Streamlit yang membuat dashboard tampak turun/terpotong */
+        [data-testid="stAppViewContainer"] .main {
+            padding-top: 0 !important;
+        }
+        header[data-testid="stHeader"] {
+            height: 2.5rem;
+            background: transparent;
+        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -211,6 +236,33 @@ def build_dashboard_html(extra_items: list, sertakan_dummy: bool = True) -> str:
         html = html.replace('<link rel="stylesheet" href="css/style.css" />', f"<style>{css}</style>")
         html = html.replace('<link rel="stylesheet" href="style.css" />', f"<style>{css}</style>")
 
+    # Penyesuaian khusus saat dashboard ditampilkan di dalam iframe Streamlit.
+    # Header dibuat normal (bukan sticky) agar tidak tertutup/bertabrakan dengan area atas.
+    override_css = """
+    <style>
+      html, body { width: 100%; min-width: 0; margin: 0; padding: 0; overflow-x: hidden; }
+      body { min-height: 100vh; }
+      header { position: relative !important; top: auto !important; }
+      header > div, header .max-w-\[1440px\], main .max-w-\[1440px\] {
+        max-width: 100% !important;
+        width: 100% !important;
+      }
+      header > div { padding-left: 18px !important; padding-right: 18px !important; }
+      main { padding: 14px 18px 22px !important; }
+      main > section:last-child { align-items: stretch !important; }
+      #daftar-antrean { max-height: 690px !important; }
+      #panel-detail { min-width: 0; }
+      .panel-card { min-width: 0; }
+      @media (max-width: 1100px) {
+        main section.grid.grid-cols-1.lg\:grid-cols-12 { grid-template-columns: 1fr !important; }
+        main section.grid.grid-cols-1.lg\:grid-cols-12 > div { grid-column: span 1 / span 1 !important; }
+        #daftar-antrean { max-height: 360px !important; }
+      }
+    </style>
+    """
+    if "</head>" in html:
+        html = html.replace("</head>", override_css + "</head>", 1)
+
     if js:
         js = js.replace(
             "const res = await fetch(SUMBER_DATA);\n    state.semuaData = await res.json();",
@@ -348,4 +400,4 @@ with st.sidebar:
 
 # ==================== AREA UTAMA: DASHBOARD SIPAKAR-BNPB ====================
 dashboard_html = build_dashboard_html(st.session_state["laporan_baru"], sertakan_dummy=sertakan_awal)
-components.html(dashboard_html, height=1020, scrolling=True)
+components.html(dashboard_html, height=1450, scrolling=False)
