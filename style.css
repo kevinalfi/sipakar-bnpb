@@ -111,3 +111,13 @@ body {
   background: #cbd5e1;
   border-radius: 999px;
 }
+
+/* Perapihan layout dashboard */
+html, body { width: 100%; min-width: 0; margin: 0; overflow-x: hidden; }
+header { position: relative !important; top: auto !important; }
+header > div, main .max-w-\[1440px\] { max-width: 100% !important; width: 100% !important; }
+main { padding-left: 18px !important; padding-right: 18px !important; }
+.panel-card { min-width: 0; }
+@media (max-width: 1100px) {
+  #daftar-antrean { max-height: 360px !important; }
+}
