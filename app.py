@@ -1,419 +1,351 @@
-from __future__ import annotations
-
 import json
 import pickle
 import re
 from pathlib import Path
-from typing import Any
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 import tensorflow as tf
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 from tensorflow.keras.preprocessing.sequence import pad_sequences
 
-# ============================================================
-# SIPAKAR-BNPB | Dashboard klasifikasi risiko karhutla
-# Model: LSTM dan GRU
-# ============================================================
-
-BASE_DIR = Path(__file__).resolve().parent
-LABELS = ["Rendah", "Sedang", "Tinggi"]
-CATEGORIES = [
-    "Kejadian Karhutla",
-    "Dampak Karhutla",
-    "Penanganan Karhutla",
-    "Kondisi Karhutla",
-]
-PROVINCES = [
-    "Kalimantan Tengah", "Kalimantan Barat", "Kalimantan Selatan",
-    "Kalimantan Timur", "Kalimantan Utara", "Riau", "Jambi",
-    "Sumatera Selatan", "Sumatera Utara", "Jawa Timur",
-    "Nusa Tenggara Timur", "Sulawesi Tengah", "Papua Selatan",
-]
-
 st.set_page_config(
-    page_title="SIPAKAR-BNPB | Analisis Risiko Karhutla",
-    page_icon="🔥",
-    layout="wide",
+    page_title="SIPAKAR-BNPB | Sistem Prioritas Penanganan Karhutla",
+    layout="wide",   
     initial_sidebar_state="expanded",
 )
 
-st.markdown("""
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
-  html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
-  .stApp { background: #f5f7fb; }
-  .block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 1450px; }
-  .hero { background: linear-gradient(115deg,#111827,#243449); padding: 1.5rem 1.7rem; border-radius: 16px; color: white; margin-bottom: 1.2rem; }
-  .hero-kicker { color:#fdba74; font-size:.72rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
-  .hero h1 { margin:.35rem 0 .25rem 0; font-size:1.8rem; font-weight:800; }
-  .hero p { color:#cbd5e1; margin:0; font-size:.92rem; }
-  .metric-card { background:white; border:1px solid #e5eaf1; border-radius:13px; padding:1rem 1.1rem; min-height:108px; }
-  .metric-label { color:#64748b; font-size:.78rem; font-weight:600; }
-  .metric-value { color:#111827; font-size:1.75rem; font-weight:800; margin-top:.3rem; }
-  .metric-note { color:#94a3b8; font-size:.72rem; margin-top:.15rem; }
-  .section-note { color:#64748b; font-size:.85rem; }
-  .result-box { background:white; border:1px solid #e5eaf1; border-radius:13px; padding:1rem; }
-  .risk-low { color:#15803d; font-weight:800; }
-  .risk-mid { color:#b45309; font-weight:800; }
-  .risk-high { color:#b91c1c; font-weight:800; }
-  div[data-testid="stTabs"] button { font-weight:650; }
-  footer {visibility:hidden;}
-</style>
-""", unsafe_allow_html=True)
+st.markdown(
+    """
+    <style>
+        .block-container { padding-top: 1rem; padding-bottom: 1rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+BASE_DIR = Path(__file__).parent
+
+PROVINSI_KOORD = {
+    "Kalimantan Tengah": {"kabupaten": "Pulang Pisau", "wilayah": "Kalimantan", "lat": -2.25, "lng": 113.92},
+    "Kalimantan Barat": {"kabupaten": "Ketapang", "wilayah": "Kalimantan", "lat": -1.55, "lng": 110.25},
+    "Kalimantan Selatan": {"kabupaten": "Banjarbaru", "wilayah": "Kalimantan", "lat": -3.44, "lng": 114.83},
+    "Kalimantan Timur": {"kabupaten": "Kutai Kartanegara", "wilayah": "Kalimantan", "lat": -0.45, "lng": 116.95},
+    "Kalimantan Utara": {"kabupaten": "Bulungan", "wilayah": "Kalimantan", "lat": 2.85, "lng": 117.35},
+    "Riau": {"kabupaten": "Rokan Hilir", "wilayah": "Sumatera", "lat": 1.45, "lng": 101.20},
+    "Jambi": {"kabupaten": "Muaro Jambi", "wilayah": "Sumatera", "lat": -1.61, "lng": 103.61},
+    "Sumatera Selatan": {"kabupaten": "Ogan Komering Ilir", "wilayah": "Sumatera", "lat": -3.35, "lng": 104.85},
+    "Sumatera Utara": {"kabupaten": "Labuhanbatu", "wilayah": "Sumatera", "lat": 2.10, "lng": 99.85},
+    "Jawa Timur": {"kabupaten": "Situbondo", "wilayah": "Jawa-Nusra", "lat": -7.75, "lng": 114.02},
+    "Nusa Tenggara Timur": {"kabupaten": "Sumba Timur", "wilayah": "Jawa-Nusra", "lat": -9.65, "lng": 120.26},
+    "Sulawesi Tengah": {"kabupaten": "Parigi Moutong", "wilayah": "Sulawesi-Maluku", "lat": -0.92, "lng": 120.12},
+    "Papua Selatan": {"kabupaten": "Merauke", "wilayah": "Papua", "lat": -8.10, "lng": 140.40},
+}
+
+CONTOH_CEPAT = {
+    "Darurat Gambut Kalteng": (
+        "Kejadian Karhutla",
+        "Kalimantan Tengah",
+        "Gambut",
+        "URGENT!! Api merambat cepat di lahan gambut Kalimantan Tengah mendekati permukiman warga, asap sudah sangat pekat.",
+    ),
+    "Asap Tebal Riau": (
+        "Dampak Karhutla",
+        "Riau",
+        "Gambut",
+        "Kabut asap di Riau pagi ini makin tebal, jarak pandang terbatas dan warga mulai mengeluh sesak napas.",
+    ),
+    "Patroli Aman Kalbar": (
+        "Kondisi Karhutla",
+        "Kalimantan Barat",
+        "Mineral",
+        "Cuaca berawan dan mulai turun hujan ringan di wilayah Kalimantan Barat, kondisi pantauan aman terkendali.",
+    ),
+}
 
 
-# ------------------------- Asset loading -------------------------
-def first_existing(names: list[str]) -> Path | None:
-    for name in names:
-        path = BASE_DIR / name
-        if path.exists():
-            return path
-    return None
-
-
-@st.cache_resource(show_spinner="Memuat model LSTM dan GRU...")
+@st.cache_resource
 def load_assets():
-    lstm_path = first_existing(["model_lstm.keras"])
-    gru_path = first_existing(["model_gru.keras"])
-    tokenizer_path = first_existing(["tokenizer.pkl", "tokenizer.pickle"])
-    config_path = first_existing(["model_config.json"])
+    model_lstm = tf.keras.models.load_model(BASE_DIR / "model_lstm.keras")
+    model_gru = tf.keras.models.load_model(BASE_DIR / "model_gru.keras")
 
-    missing = [
-        label for label, path in [
-            ("model_lstm.keras", lstm_path),
-            ("model_gru.keras", gru_path),
-            ("tokenizer.pkl atau tokenizer.pickle", tokenizer_path),
-        ] if path is None
-    ]
-    if missing:
-        raise FileNotFoundError("File model belum tersedia: " + ", ".join(missing))
+    tok_path = BASE_DIR / "tokenizer.pkl"
+    if not tok_path.exists():
+        tok_path = BASE_DIR / "tokenizer.pickle"
+    with open(tok_path, "rb") as f:
+        tokenizer = pickle.load(f)
 
-    model_lstm = tf.keras.models.load_model(lstm_path)
-    model_gru = tf.keras.models.load_model(gru_path)
-    with open(tokenizer_path, "rb") as file:
-        tokenizer = pickle.load(file)
-
-    if config_path:
-        config = json.loads(config_path.read_text(encoding="utf-8"))
+    cfg_path = BASE_DIR / "model_config.json"
+    if cfg_path.exists():
+        config = json.loads(cfg_path.read_text(encoding="utf-8"))
     else:
         config = {"max_len": 53, "th_lstm": [0.45, 0.65], "th_gru": [0.45, 0.65]}
 
-    config.setdefault("max_len", 53)
-    config.setdefault("th_lstm", [0.45, 0.65])
-    config.setdefault("th_gru", [0.45, 0.65])
     return model_lstm, model_gru, tokenizer, config
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data
 def load_dataset():
-    path = first_existing([
-        "Dataset_karhutla_kelompok_XdanThreads.xlsx",
-        "dataset_karhutla.xlsx",
-        "dataset.xlsx",
-    ])
-    if path is None:
+    xlsx_path = BASE_DIR / "Dataset_karhutla_kelompok_XdanThreads.xlsx"
+    if not xlsx_path.exists():
         return None
-    data = pd.read_excel(path)
-    required = {"TEKS", "KATEGORI", "TINGKAT RISIKO"}
-    if not required.issubset(data.columns):
-        raise ValueError("Dataset harus memiliki kolom TEKS, KATEGORI, dan TINGKAT RISIKO.")
-    data = data.dropna(subset=["TEKS", "TINGKAT RISIKO"]).drop_duplicates().reset_index(drop=True)
-    return data
+    df = pd.read_excel(xlsx_path)
+    df = df.dropna(subset=["TEKS", "TINGKAT RISIKO"]).drop_duplicates().reset_index(drop=True)
+    return df
 
 
-# ------------------------- Model inference -------------------------
 def clean_text(text: str) -> str:
     text = str(text).lower()
     text = re.sub(r"https?://\S+|www\.\S+", " ", text)
     text = re.sub(r"@\w+", " ", text)
     text = text.replace("#", " ")
     text = re.sub(r"[^a-zA-Z0-9\s]", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
 
 
-def predict_batch(categories, texts, model, tokenizer, max_len: int, thresholds):
-    combined = [f"{clean_text(cat)} {clean_text(txt)}".strip() for cat, txt in zip(categories, texts)]
-    sequences = tokenizer.texts_to_sequences(combined)
-    padded = pad_sequences(sequences, maxlen=max_len, padding="post", truncating="post")
-    probabilities = model.predict(padded, verbose=0)
+def predict_batch(kategoris, tekss, model, tokenizer, max_len: int, thresholds):
+    fitur_list = [f"{clean_text(k)} {clean_text(t)}".strip() for k, t in zip(kategoris, tekss)]
+    seqs = tokenizer.texts_to_sequences(fitur_list)
+    pads = pad_sequences(seqs, maxlen=max_len, padding="post", truncating="post")
+    probs_all = model.predict(pads, verbose=0)
 
-    threshold_low, threshold_medium = thresholds
-    predictions = []
-    for probability in probabilities:
-        if probability[0] >= threshold_low:
-            predictions.append("Rendah")
-        elif probability[1] >= threshold_medium:
-            predictions.append("Sedang")
+    th_rendah, th_sedang = thresholds
+    labels = []
+    for p in probs_all:
+        if p[0] >= th_rendah:
+            labels.append("Rendah")
+        elif p[1] >= th_sedang:
+            labels.append("Sedang")
         else:
-            predictions.append("Tinggi")
-    return predictions, probabilities
+            labels.append("Tinggi")
+    return labels, probs_all, fitur_list
 
 
-def predict_one(category, text, model, tokenizer, max_len, thresholds):
-    predictions, probabilities = predict_batch(
-        [category], [text], model, tokenizer, max_len, thresholds
-    )
-    return predictions[0], probabilities[0]
+def predict_risk(kategori: str, teks: str, model, tokenizer, max_len: int, thresholds):
+    labels, probs_all, fitur_list = predict_batch([kategori], [teks], model, tokenizer, max_len, thresholds)
+    return labels[0], probs_all[0], fitur_list[0]
 
 
-def normalize_label(value: Any) -> str | None:
-    value = str(value).strip().lower()
-    mapping = {
-        "rendah": "Rendah", "low": "Rendah",
-        "sedang": "Sedang", "medium": "Sedang",
-        "tinggi": "Tinggi", "high": "Tinggi",
+def petakan_provinsi(lokasi_str: str, teks: str = "", default_prov: str = "Kalimantan Tengah") -> str:
+    gabung = f"{lokasi_str} {teks}".lower()
+    for prov in PROVINSI_KOORD:
+        if prov.lower() in gabung:
+            return prov
+    if "tegah" in gabung or "kalteng" in gabung or "palangka" in gabung or "pangkalan bun" in gabung:
+        return "Kalimantan Tengah"
+    if "kalbar" in gabung or "pontianak" in gabung:
+        return "Kalimantan Barat"
+    if "kalsel" in gabung or "banjarmasin" in gabung or "banjarbaru" in gabung:
+        return "Kalimantan Selatan"
+    if "kaltim" in gabung or "berau" in gabung or "samarinda" in gabung:
+        return "Kalimantan Timur"
+    if "kaltara" in gabung:
+        return "Kalimantan Utara"
+    if "sumsel" in gabung or "palembang" in gabung:
+        return "Sumatera Selatan"
+    if "sumut" in gabung or "medan" in gabung:
+        return "Sumatera Utara"
+    if "pekanbaru" in gabung:
+        return "Riau"
+    if "kalimantan" in gabung or "borneo" in gabung:
+        return "Kalimantan Tengah"
+    if "sumatera" in gabung or "sumatra" in gabung:
+        return "Riau"
+    return default_prov
+
+
+def buat_entri_dashboard(idx: int, teks: str, provinsi: str, jenis_lahan: str, label: str, probs, nama_model: str):
+    info_loc = PROVINSI_KOORD[provinsi]
+    jitter_lat = ((idx % 5) - 2) * 0.14
+    jitter_lng = ((idx % 4) - 1.5) * 0.16
+
+    if label == "Tinggi":
+        conf, frp, kedalaman, jarak, angin, luas = 97, 94.0, 3.6 if jenis_lahan == "Gambut" else 0, 1.3, 27, 155.0
+    elif label == "Sedang":
+        conf, frp, kedalaman, jarak, angin, luas = 84, 62.0, 2.0 if jenis_lahan == "Gambut" else 0, 3.2, 18, 65.0
+    else:
+        conf, frp, kedalaman, jarak, angin, luas = 72, 32.0, 0.8 if jenis_lahan == "Gambut" else 0, 5.5, 11, 22.0
+
+    prob_max = round(float(max(probs)) * 100)
+    cuplikan = teks.strip().replace("\n", " ")[:46] + ("..." if len(teks.strip()) > 46 else "")
+    return {
+        "id": f"LAP-{idx:02d}",
+        "kecamatan": f"Laporan Masuk — {provinsi}",
+        "kabupaten": cuplikan,
+        "provinsi": provinsi,
+        "wilayah": info_loc["wilayah"],
+        "lat": info_loc["lat"] + jitter_lat,
+        "lng": info_loc["lng"] + jitter_lng,
+        "confidence": conf,
+        "frp": frp,
+        "jenisLahan": jenis_lahan,
+        "kedalamanGambut": kedalaman,
+        "jarakPermukiman": jarak,
+        "kecepatanAngin": angin,
+        "luasEstimasi": luas,
+        "akurasiPenanganan": prob_max,
+        "status": f"Risiko {label} ({prob_max}%)",
     }
-    return mapping.get(value)
 
 
-def metric_card(label: str, value: str, note: str = ""):
-    st.markdown(
-        f'<div class="metric-card"><div class="metric-label">{label}</div>'
-        f'<div class="metric-value">{value}</div><div class="metric-note">{note}</div></div>',
-        unsafe_allow_html=True,
-    )
+def read_first_existing(candidates):
+    for name in candidates:
+        p = BASE_DIR / name
+        if p.exists():
+            return p.read_text(encoding="utf-8")
+    return ""
 
 
-def risk_color(label: str) -> str:
-    return {"Rendah": "risk-low", "Sedang": "risk-mid", "Tinggi": "risk-high"}.get(label, "")
+def build_dashboard_html(extra_items: list, sertakan_dummy: bool = True) -> str:
+    html = read_first_existing(["index.html"])
+    css = read_first_existing(["style.css", "css/style.css"])
+    js = read_first_existing(["app.js", "data.js", "js/app.js"])
+    hotspots_raw = read_first_existing(["hotspots.json", "app.json", "data/hotspots.json"])
+
+    base_data = json.loads(hotspots_raw) if (hotspots_raw and sertakan_dummy) else []
+    combined_data = extra_items + base_data
+    combined_json = json.dumps(combined_data, ensure_ascii=False)
+
+    if css:
+        html = html.replace('<link rel="stylesheet" href="css/style.css" />', f"<style>{css}</style>")
+        html = html.replace('<link rel="stylesheet" href="style.css" />', f"<style>{css}</style>")
+
+    if js:
+        js = js.replace(
+            "const res = await fetch(SUMBER_DATA);\n    state.semuaData = await res.json();",
+            f"state.semuaData = {combined_json};",
+        )
+        js = js.replace(
+            "const res = await fetch(SUMBER_DATA);",
+            f"state.semuaData = {combined_json}; if (false)",
+        )
+        html = html.replace('<script src="js/app.js"></script>', f"<script>{js}</script>")
+        html = html.replace('<script src="app.js"></script>', f"<script>{js}</script>")
+        html = html.replace('<script src="data.js"></script>', f"<script>{js}</script>")
+    return html
 
 
-# ------------------------- Load resources -------------------------
-try:
-    model_lstm, model_gru, tokenizer, config = load_assets()
-except Exception as error:
-    st.error(f"Model belum dapat dimuat: {error}")
-    st.info(
-        "Letakkan model_lstm.keras, model_gru.keras, tokenizer.pkl (atau tokenizer.pickle), "
-        "dan model_config.json di folder yang sama dengan app.py."
-    )
-    st.stop()
+if "laporan_baru" not in st.session_state:
+    st.session_state["laporan_baru"] = []
+if "hasil_terakhir" not in st.session_state:
+    st.session_state["hasil_terakhir"] = None
+if "draft_teks" not in st.session_state:
+    st.session_state["draft_teks"] = ""
+if "draft_kat" not in st.session_state:
+    st.session_state["draft_kat"] = "Kejadian Karhutla"
+if "draft_prov" not in st.session_state:
+    st.session_state["draft_prov"] = "Kalimantan Tengah"
+if "draft_lahan" not in st.session_state:
+    st.session_state["draft_lahan"] = "Gambut"
 
-try:
-    df = load_dataset()
-except Exception as error:
-    st.error(f"Dataset gagal dibaca: {error}")
-    st.stop()
+df_dataset = load_dataset()
+model_lstm, model_gru, tokenizer, config = load_assets()
 
-max_len = int(config["max_len"])
-threshold_lstm = config["th_lstm"]
-threshold_gru = config["th_gru"]
-
-# ------------------------- Sidebar -------------------------
+# ==================== SIDEBAR OPERASIONAL BNPB (RINGKAS + KOMPARASI LSTM vs GRU) ====================
 with st.sidebar:
-    st.markdown("## SIPAKAR-BNPB")
-    st.caption("Dashboard klasifikasi tingkat risiko kebakaran hutan dan lahan")
-    st.divider()
-    st.markdown("**Informasi model**")
-    st.write(f"Panjang input: `{max_len}` token")
-    st.write(f"Threshold LSTM: `{threshold_lstm}`")
-    st.write(f"Threshold GRU: `{threshold_gru}`")
-    st.divider()
-    st.caption("Hasil klasifikasi merupakan prediksi model dari teks laporan, bukan konfirmasi kondisi lapangan.")
+    st.title("Input Laporan Masuk")
+    st.caption("Masukkan laporan masyarakat atau lapangan untuk diprioritaskan otomatis di Dashboard.")
 
-# ------------------------- Header -------------------------
-st.markdown("""
-<div class="hero">
-  <div class="hero-kicker">Sistem Informasi Pemantauan Karhutla</div>
-  <h1>SIPAKAR-BNPB</h1>
-  <p>Analisis tingkat risiko karhutla dan perbandingan performa model LSTM dengan GRU.</p>
-</div>
-""", unsafe_allow_html=True)
+    pilih_contoh = st.selectbox("Contoh Cepat (Opsional)", ["— Tulis Manual —"] + list(CONTOH_CEPAT.keys()))
+    if pilih_contoh != "— Tulis Manual —":
+        ck, cp, cl, ct = CONTOH_CEPAT[pilih_contoh]
+        st.session_state["draft_kat"] = ck
+        st.session_state["draft_prov"] = cp
+        st.session_state["draft_lahan"] = cl
+        st.session_state["draft_teks"] = ct
 
-# Dataset overview metrics
-if df is not None:
-    total_rows = len(df)
-    risk_counts = df["TINGKAT RISIKO"].astype(str).str.strip().str.title().value_counts()
-    province_count = df["LOKASI"].nunique() if "LOKASI" in df.columns else 0
-else:
-    total_rows, risk_counts, province_count = 0, pd.Series(dtype=int), 0
-
-reported_metrics = st.columns(4)
-with reported_metrics[0]:
-    metric_card("Jumlah data dataset", f"{total_rows:,}".replace(",", "."), "Baris setelah pembersihan")
-with reported_metrics[1]:
-    metric_card("Akurasi LSTM", "79,67%", "Hasil pengujian penelitian")
-with reported_metrics[2]:
-    metric_card("Akurasi GRU", "79,34%", "Hasil pengujian penelitian")
-with reported_metrics[3]:
-    metric_card("Jumlah label risiko", "3", "Rendah, Sedang, Tinggi")
-
-st.caption("Angka akurasi pada kartu merupakan hasil pengujian penelitian yang telah dilaporkan, bukan dihitung ulang dari seluruh dataset yang dimuat.")
-
-# ------------------------- Main tabs -------------------------
-tab_overview, tab_predict, tab_compare, tab_dataset = st.tabs([
-    "Ringkasan Dataset", "Prediksi Laporan", "Evaluasi LSTM vs GRU", "Data dan Sebaran Lokasi"
-])
-
-with tab_overview:
-    st.subheader("Distribusi tingkat risiko dalam dataset")
-    if df is None:
-        st.warning("Dataset Excel belum ditemukan. Tambahkan file dataset ke folder aplikasi.")
-    else:
-        left, right = st.columns([1, 1.15])
-        with left:
-            counts = df["TINGKAT RISIKO"].astype(str).str.strip().str.title().value_counts()
-            counts = counts.reindex(LABELS, fill_value=0)
-            st.bar_chart(counts, horizontal=True)
-        with right:
-            st.dataframe(
-                pd.DataFrame({"Tingkat Risiko": counts.index, "Jumlah Data": counts.values}),
-                hide_index=True, use_container_width=True
-            )
-            st.markdown("**Komposisi kategori laporan**")
-            if "KATEGORI" in df.columns:
-                category_counts = df["KATEGORI"].fillna("Tidak diketahui").value_counts()
-                st.dataframe(category_counts.rename_axis("Kategori").reset_index(name="Jumlah"),
-                             hide_index=True, use_container_width=True)
-
-with tab_predict:
-    st.subheader("Klasifikasi laporan baru")
-    st.markdown('<p class="section-note">Masukkan teks laporan. Kedua model akan memproses input yang sama agar hasilnya bisa dibandingkan langsung.</p>', unsafe_allow_html=True)
-    c1, c2 = st.columns([1, 1])
-    with c1:
-        input_category = st.selectbox("Kategori laporan", CATEGORIES)
-        input_location = st.selectbox("Provinsi yang tercantum pada laporan", PROVINCES)
-    with c2:
-        st.markdown("**Catatan lokasi**")
-        st.info("Provinsi dipilih sebagai informasi laporan. Model LSTM dan GRU tidak menghasilkan koordinat geografis.")
-    input_text = st.text_area(
-        "Isi laporan", height=155,
-        placeholder="Contoh: Terjadi kebakaran lahan di wilayah ... Asap mulai terlihat dan api mendekati ..."
+    teks_input = st.text_area(
+        "1. Isi Laporan Kejadian",
+        value=st.session_state["draft_teks"],
+        placeholder="Tempel laporan dari media sosial atau posko daerah...",
+        height=110,
     )
-    run_prediction = st.button("Bandingkan Prediksi LSTM dan GRU", type="primary", use_container_width=True)
-    if run_prediction:
-        if not input_text.strip():
-            st.warning("Isi teks laporan terlebih dahulu.")
+    kategori = st.selectbox(
+        "2. Jenis Laporan",
+        ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
+        index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(st.session_state["draft_kat"]),
+    )
+    c_p, c_l = st.columns(2)
+    with c_p:
+        provinsi_pilih = st.selectbox(
+            "3. Wilayah",
+            list(PROVINSI_KOORD.keys()),
+            index=list(PROVINSI_KOORD.keys()).index(st.session_state["draft_prov"]),
+        )
+    with c_l:
+        jenis_lahan = st.selectbox(
+            "Lahan",
+            ["Gambut", "Mineral"],
+            index=0 if st.session_state["draft_lahan"] == "Gambut" else 1,
+        )
+
+    if st.button("Analisis & Masukkan ke Antrean", type="primary", use_container_width=True):
+        if not teks_input.strip():
+            st.warning("Silakan isi teks laporan terlebih dahulu.")
         else:
-            pred_lstm, prob_lstm = predict_one(
-                input_category, input_text, model_lstm, tokenizer, max_len, threshold_lstm
+            prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
+            lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+            lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+            st.session_state["hasil_terakhir"] = {"lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
+
+            # Model terbaik (LSTM: Akurasi 79,67%, Macro F1 0,77) dikirim ke antrean Dashboard
+            entri = buat_entri_dashboard(
+                len(st.session_state["laporan_baru"]) + 1,
+                teks_input,
+                prov_final,
+                jenis_lahan,
+                lbl_l,
+                prb_l,
+                "LSTM",
             )
-            pred_gru, prob_gru = predict_one(
-                input_category, input_text, model_gru, tokenizer, max_len, threshold_gru
-            )
-            st.session_state["latest_prediction"] = {
-                "category": input_category,
-                "location": input_location,
-                "text": input_text,
-                "lstm": (pred_lstm, prob_lstm.tolist()),
-                "gru": (pred_gru, prob_gru.tolist()),
-            }
+            st.session_state["laporan_baru"].insert(0, entri)
+            st.rerun()
 
-    latest = st.session_state.get("latest_prediction")
-    if latest:
-        st.divider()
-        st.markdown(f"**Wilayah laporan:** {latest['location']}  ·  **Kategori:** {latest['category']}")
-        col_l, col_g = st.columns(2)
-        for col, model_name, key in [
-            (col_l, "LSTM", "lstm"), (col_g, "GRU", "gru")
-        ]:
-            label, probabilities = latest[key]
-            with col:
-                st.markdown(f"<div class='result-box'><div class='metric-label'>HASIL MODEL {model_name}</div><div class='metric-value {risk_color(label)}'>{label}</div></div>", unsafe_allow_html=True)
-                st.markdown("**Nilai probabilitas keluaran**")
-                prob_df = pd.DataFrame({"Kelas": LABELS, "Probabilitas": probabilities})
-                st.bar_chart(prob_df.set_index("Kelas"))
-                st.dataframe(
-                    pd.DataFrame({"Kelas": LABELS, "Probabilitas": [f"{p:.4f}" for p in probabilities]}),
-                    hide_index=True, use_container_width=True
-                )
-        if latest["lstm"][0] == latest["gru"][0]:
-            st.success(f"Kedua model menghasilkan klasifikasi yang sama: {latest['lstm'][0]}.")
-        else:
-            st.warning(f"Hasil berbeda: LSTM = {latest['lstm'][0]}, sedangkan GRU = {latest['gru'][0]}.")
+    if st.session_state["hasil_terakhir"]:
+        l_lbl, l_prb = st.session_state["hasil_terakhir"]["lstm"]
+        g_lbl, g_prb = st.session_state["hasil_terakhir"]["gru"]
+        st.success(f"**Model Utama (LSTM):** Risiko **{l_lbl}** ({max(l_prb)*100:.1f}%)")
+        st.info(f"**Pembanding (GRU):** Risiko **{g_lbl}** ({max(g_prb)*100:.1f}%)")
+        st.caption("Model terbaik: **LSTM** (Akurasi uji 79,67%, Macro F1 0,77 vs GRU 79,34%, Macro F1 0,75).")
 
-with tab_compare:
-    st.subheader("Perbandingan hasil pengujian penelitian")
-    st.markdown('<p class="section-note">Gunakan metrik dari hasil eksperimen penelitian sebagai ringkasan. Nilai ini tidak dihitung dari sampel acak di bawah.</p>', unsafe_allow_html=True)
-    m1, m2, m3, m4 = st.columns(4)
-    with m1: metric_card("Akurasi LSTM", "79,67%", "Data uji penelitian")
-    with m2: metric_card("Akurasi GRU", "79,34%", "Data uji penelitian")
-    with m3: metric_card("Macro F1 LSTM", "0,77", "Data uji penelitian")
-    with m4: metric_card("Macro F1 GRU", "0,75", "Data uji penelitian")
-
-    compare_df = pd.DataFrame({
-        "Model": ["LSTM", "GRU"],
-        "Akurasi": [79.67, 79.34],
-        "Macro F1": [0.77, 0.75],
-        "Weighted F1": [0.78, 0.77],
-    }).set_index("Model")
-    st.markdown("**Perbandingan metrik**")
-    st.dataframe(compare_df, use_container_width=True)
-    st.markdown("**Perbandingan akurasi**")
-    st.bar_chart(compare_df[["Akurasi"]])
-    st.info("Berdasarkan angka pengujian yang dilaporkan, LSTM memiliki akurasi dan Macro F1 sedikit lebih tinggi daripada GRU. Selisih ini tidak dengan sendirinya membuktikan bahwa LSTM selalu lebih baik pada setiap laporan.")
+    if st.session_state["laporan_baru"]:
+        if st.button("Bersihkan Laporan Baru", use_container_width=True):
+            st.session_state["laporan_baru"] = []
+            st.session_state["hasil_terakhir"] = None
+            st.rerun()
 
     st.divider()
-    st.subheader("Uji ulang pada sampel dataset")
-    if df is None:
-        st.warning("Dataset Excel belum tersedia.")
-    else:
-        max_sample = min(500, len(df))
-        if max_sample < 1:
-            st.warning("Dataset tidak memiliki baris yang bisa diuji.")
-            sample_size = 0
+    sertakan_awal = True
+    with st.expander("Mode Pengujian Dataset & Bandingkan GRU"):
+        if df_dataset is not None:
+            model_uji = st.radio("Pilih Model", ["LSTM", "GRU"], horizontal=True)
+            jml_batch = st.slider("Jumlah sampel Excel", 5, 25, 10)
+            sertakan_awal = st.checkbox("Tampilkan data acuan awal", value=True)
+            if st.button("Muat Sampel Dataset ke Peta", use_container_width=True):
+                sampel = df_dataset.sample(n=jml_batch, random_state=None).reset_index(drop=True)
+                mdl = model_lstm if model_uji == "LSTM" else model_gru
+                th = config["th_lstm"] if model_uji == "LSTM" else config["th_gru"]
+                lbls, prbs, _ = predict_batch(
+                    sampel["KATEGORI"].fillna("").tolist(),
+                    sampel["TEKS"].tolist(),
+                    mdl,
+                    tokenizer,
+                    config["max_len"],
+                    th,
+                )
+                batch_entries = []
+                for i, row in sampel.iterrows():
+                    prov = petakan_provinsi(str(row["LOKASI"]), str(row["TEKS"]))
+                    lahan = "Gambut" if "Kalimantan" in prov or prov in ["Riau", "Jambi", "Sumatera Selatan", "Papua Selatan"] else "Mineral"
+                    batch_entries.append(
+                        buat_entri_dashboard(i + 1, str(row["TEKS"]), prov, lahan, lbls[i], prbs[i], model_uji)
+                    )
+                st.session_state["laporan_baru"] = batch_entries
+                st.rerun()
         else:
-            min_sample = 10 if max_sample >= 10 else 1
-            step_sample = 10 if max_sample >= 10 else 1
-            sample_size = st.slider(
-                "Jumlah baris untuk diuji ulang",
-                min_value=min_sample,
-                max_value=max_sample,
-                value=min(100, max_sample),
-                step=step_sample,
-            )
-        if st.button("Jalankan evaluasi sampel", type="secondary"):
-            sample = df.sample(n=min(sample_size, len(df)), random_state=42).copy()
-            y_true = sample["TINGKAT RISIKO"].map(normalize_label)
-            valid = y_true.notna()
-            sample = sample.loc[valid].copy()
-            y_true = y_true.loc[valid]
-            if sample.empty:
-                st.error("Label pada kolom TINGKAT RISIKO tidak cocok dengan Rendah, Sedang, atau Tinggi.")
-            else:
-                p_lstm, _ = predict_batch(sample["KATEGORI"].fillna("").tolist(), sample["TEKS"].astype(str).tolist(), model_lstm, tokenizer, max_len, threshold_lstm)
-                p_gru, _ = predict_batch(sample["KATEGORI"].fillna("").tolist(), sample["TEKS"].astype(str).tolist(), model_gru, tokenizer, max_len, threshold_gru)
-                result_rows = []
-                for model_name, predictions in [("LSTM", p_lstm), ("GRU", p_gru)]:
-                    result_rows.append({
-                        "Model": model_name,
-                        "Akurasi sampel": accuracy_score(y_true, predictions),
-                        "Macro F1 sampel": f1_score(y_true, predictions, labels=LABELS, average="macro", zero_division=0),
-                        "Weighted F1 sampel": f1_score(y_true, predictions, labels=LABELS, average="weighted", zero_division=0),
-                    })
-                st.session_state["sample_eval"] = (pd.DataFrame(result_rows), y_true.tolist(), p_lstm, p_gru)
-        if "sample_eval" in st.session_state:
-            metrics, y_true_list, p_lstm, p_gru = st.session_state["sample_eval"]
-            st.dataframe(metrics.style.format({"Akurasi sampel": "{:.4f}", "Macro F1 sampel": "{:.4f}", "Weighted F1 sampel": "{:.4f}"}), use_container_width=True)
-            chosen = st.radio("Tampilkan confusion matrix", ["LSTM", "GRU"], horizontal=True, key="cm_model")
-            predictions = p_lstm if chosen == "LSTM" else p_gru
-            cm = confusion_matrix(y_true_list, predictions, labels=LABELS)
-            st.caption(f"Confusion matrix — {chosen}; urutan label: Rendah, Sedang, Tinggi.")
-            st.dataframe(pd.DataFrame(cm, index=[f"Aktual {x}" for x in LABELS], columns=[f"Prediksi {x}" for x in LABELS]), use_container_width=True)
-            st.caption("Hasil evaluasi sampel dapat berbeda dari hasil pengujian utama karena ukuran dan komposisi sampelnya berbeda.")
+            st.caption("File Excel dataset belum ditemukan di folder repo.")
 
-with tab_dataset:
-    st.subheader("Sebaran laporan berdasarkan lokasi dalam dataset")
-    if df is None:
-        st.warning("Dataset Excel belum ditemukan.")
-    elif "LOKASI" not in df.columns:
-        st.warning("Kolom LOKASI tidak tersedia pada dataset.")
-    else:
-        locations = df["LOKASI"].fillna("Tidak diketahui").astype(str).str.strip()
-        location_counts = locations.value_counts().head(20)
-        st.markdown('<p class="section-note">Grafik berikut menghitung jumlah laporan berdasarkan isi kolom LOKASI. Ini bukan peta titik api atau koordinat hasil prediksi model.</p>', unsafe_allow_html=True)
-        st.bar_chart(location_counts, horizontal=True)
-        st.markdown("**Jumlah laporan per lokasi**")
-        st.dataframe(location_counts.rename_axis("Lokasi pada dataset").reset_index(name="Jumlah laporan"), hide_index=True, use_container_width=True)
-
-    if df is not None:
-        st.divider()
-        st.subheader("Pratinjau dataset")
-        st.dataframe(df.head(100), use_container_width=True, hide_index=True)
-        csv = df.to_csv(index=False).encode("utf-8-sig")
-        st.download_button("Unduh data yang dimuat (CSV)", data=csv, file_name="dataset_karhutla.csv", mime="text/csv")
-
-st.divider()
-st.caption("SIPAKAR-BNPB · Dashboard penelitian klasifikasi tingkat risiko karhutla menggunakan LSTM dan GRU.")
+# ==================== AREA UTAMA: DASHBOARD SIPAKAR-BNPB ====================
+dashboard_html = build_dashboard_html(st.session_state["laporan_baru"], sertakan_dummy=sertakan_awal)
+components.html(dashboard_html, height=1020, scrolling=True)
