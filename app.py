@@ -12,7 +12,7 @@ from tensorflow.keras.preprocessing.sequence import pad_sequences
 st.set_page_config(
     page_title="SIPAKAR-BNPB | Sistem Prioritas Penanganan Karhutla",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 st.markdown(
@@ -23,10 +23,9 @@ st.markdown(
             max-width: 100% !important;
             padding: 0.65rem 1rem 1.5rem 1rem !important;
         }
-        [data-testid="stSidebar"] {
-            min-width: 330px;
-            max-width: 360px;
-        }
+        [data-testid="stSidebar"] { display: none !important; }
+        [data-testid="stAppViewContainer"] { margin-left: 0 !important; }
+        div[data-testid="stPopover"] > button { border-radius: 9px; font-weight: 600; }
         [data-testid="stSidebar"] > div:first-child {
             padding-top: 1.1rem;
         }
@@ -294,82 +293,84 @@ if "draft_lahan" not in st.session_state:
 df_dataset = load_dataset()
 model_lstm, model_gru, tokenizer, config = load_assets()
 
-# ==================== SIDEBAR OPERASIONAL BNPB (RINGKAS + KOMPARASI LSTM vs GRU) ====================
-with st.sidebar:
-    st.title("Input Laporan Masuk")
-    st.caption("Masukkan laporan masyarakat atau lapangan untuk diprioritaskan otomatis di Dashboard.")
+# ==================== NAVBAR OPERASIONAL SIPAKAR-BNPB ====================
+# Input laporan dan pengujian dipindahkan ke popover di area utama,
+# sehingga tidak lagi memakan ruang dashboard sebagai sidebar.
+sertakan_awal = True
 
-    pilih_contoh = st.selectbox("Contoh Cepat (Opsional)", ["— Tulis Manual —"] + list(CONTOH_CEPAT.keys()))
-    if pilih_contoh != "— Tulis Manual —":
-        ck, cp, cl, ct = CONTOH_CEPAT[pilih_contoh]
-        st.session_state["draft_kat"] = ck
-        st.session_state["draft_prov"] = cp
-        st.session_state["draft_lahan"] = cl
-        st.session_state["draft_teks"] = ct
+nav_left, nav_input, nav_test = st.columns([7, 1.5, 1.8], vertical_alignment="center")
+with nav_left:
+    st.markdown("**SIPAKAR-BNPB**  ·  Sistem Prioritas Penanganan Karhutla")
 
-    teks_input = st.text_area(
-        "1. Isi Laporan Kejadian",
-        value=st.session_state["draft_teks"],
-        placeholder="Tempel laporan dari media sosial atau posko daerah...",
-        height=110,
-    )
-    kategori = st.selectbox(
-        "2. Jenis Laporan",
-        ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
-        index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(st.session_state["draft_kat"]),
-    )
-    c_p, c_l = st.columns(2)
-    with c_p:
-        provinsi_pilih = st.selectbox(
-            "3. Wilayah",
-            list(PROVINSI_KOORD.keys()),
-            index=list(PROVINSI_KOORD.keys()).index(st.session_state["draft_prov"]),
-        )
-    with c_l:
-        jenis_lahan = st.selectbox(
-            "Lahan",
-            ["Gambut", "Mineral"],
-            index=0 if st.session_state["draft_lahan"] == "Gambut" else 1,
-        )
-
-    if st.button("Analisis & Masukkan ke Antrean", type="primary", use_container_width=True):
-        if not teks_input.strip():
-            st.warning("Silakan isi teks laporan terlebih dahulu.")
-        else:
-            prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
-            lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
-            lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
-            st.session_state["hasil_terakhir"] = {"lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
-
-            # Model terbaik (LSTM: Akurasi 79,67%, Macro F1 0,77) dikirim ke antrean Dashboard
-            entri = buat_entri_dashboard(
-                len(st.session_state["laporan_baru"]) + 1,
-                teks_input,
-                prov_final,
-                jenis_lahan,
-                lbl_l,
-                prb_l,
-                "LSTM",
+with nav_input:
+    with st.popover("＋ Input Laporan", use_container_width=True):
+        st.markdown("#### Input Laporan Masuk")
+        st.caption("Masukkan laporan untuk dianalisis oleh model LSTM dan GRU.")
+        with st.form("form_input_laporan"):
+            pilih_contoh = st.selectbox(
+                "Contoh Cepat (Opsional)",
+                ["— Tulis Manual —"] + list(CONTOH_CEPAT.keys()),
             )
-            st.session_state["laporan_baru"].insert(0, entri)
-            st.rerun()
+            teks_input = st.text_area(
+                "Isi Laporan Kejadian",
+                value=st.session_state["draft_teks"],
+                placeholder="Tempel laporan dari media sosial atau posko daerah...",
+                height=130,
+            )
+            kategori = st.selectbox(
+                "Jenis Laporan",
+                ["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"],
+                index=["Kejadian Karhutla", "Dampak Karhutla", "Penanganan Karhutla", "Kondisi Karhutla"].index(st.session_state["draft_kat"]),
+            )
+            provinsi_pilih = st.selectbox(
+                "Wilayah",
+                list(PROVINSI_KOORD.keys()),
+                index=list(PROVINSI_KOORD.keys()).index(st.session_state["draft_prov"]),
+            )
+            jenis_lahan = st.selectbox(
+                "Jenis Lahan",
+                ["Gambut", "Mineral"],
+                index=0 if st.session_state["draft_lahan"] == "Gambut" else 1,
+            )
+            proses_laporan = st.form_submit_button("Analisis & Masukkan ke Antrean", type="primary", use_container_width=True)
 
-    if st.session_state["hasil_terakhir"]:
-        l_lbl, l_prb = st.session_state["hasil_terakhir"]["lstm"]
-        g_lbl, g_prb = st.session_state["hasil_terakhir"]["gru"]
-        st.success(f"**Model Utama (LSTM):** Risiko **{l_lbl}** ({max(l_prb)*100:.1f}%)")
-        st.info(f"**Pembanding (GRU):** Risiko **{g_lbl}** ({max(g_prb)*100:.1f}%)")
-        st.caption("Model terbaik: **LSTM** (Akurasi uji 79,67%, Macro F1 0,77 vs GRU 79,34%, Macro F1 0,75).")
+        if pilih_contoh != "— Tulis Manual —":
+            ck, cp, cl, ct = CONTOH_CEPAT[pilih_contoh]
+            st.session_state["draft_kat"] = ck
+            st.session_state["draft_prov"] = cp
+            st.session_state["draft_lahan"] = cl
+            st.session_state["draft_teks"] = ct
+            st.info("Contoh dipilih. Buka kembali Input Laporan untuk melihat isinya, lalu proses laporan.")
 
-    if st.session_state["laporan_baru"]:
-        if st.button("Bersihkan Laporan Baru", use_container_width=True):
-            st.session_state["laporan_baru"] = []
-            st.session_state["hasil_terakhir"] = None
-            st.rerun()
+        if proses_laporan:
+            if pilih_contoh != "— Tulis Manual —":
+                kategori, provinsi_pilih, jenis_lahan, teks_input = CONTOH_CEPAT[pilih_contoh]
+            if not teks_input.strip():
+                st.warning("Silakan isi teks laporan terlebih dahulu.")
+            else:
+                prov_final = petakan_provinsi(provinsi_pilih, teks_input, provinsi_pilih)
+                lbl_l, prb_l, _ = predict_risk(kategori, teks_input, model_lstm, tokenizer, config["max_len"], config["th_lstm"])
+                lbl_g, prb_g, _ = predict_risk(kategori, teks_input, model_gru, tokenizer, config["max_len"], config["th_gru"])
+                st.session_state["hasil_terakhir"] = {"lstm": (lbl_l, prb_l), "gru": (lbl_g, prb_g)}
+                entri = buat_entri_dashboard(
+                    len(st.session_state["laporan_baru"]) + 1,
+                    teks_input,
+                    prov_final,
+                    jenis_lahan,
+                    lbl_l,
+                    prb_l,
+                    "LSTM",
+                )
+                st.session_state["laporan_baru"].insert(0, entri)
+                st.session_state["draft_teks"] = teks_input
+                st.session_state["draft_kat"] = kategori
+                st.session_state["draft_prov"] = provinsi_pilih
+                st.session_state["draft_lahan"] = jenis_lahan
+                st.rerun()
 
-    st.divider()
-    sertakan_awal = True
-    with st.expander("Mode Pengujian Dataset & Bandingkan GRU"):
+with nav_test:
+    with st.popover("Pengujian Dataset", use_container_width=True):
+        st.markdown("#### Mode Pengujian Dataset")
         if df_dataset is not None:
             model_uji = st.radio("Pilih Model", ["LSTM", "GRU"], horizontal=True)
             jml_batch = st.slider("Jumlah sampel Excel", 5, 25, 10)
@@ -397,6 +398,17 @@ with st.sidebar:
                 st.rerun()
         else:
             st.caption("File Excel dataset belum ditemukan di folder repo.")
+
+if st.session_state["hasil_terakhir"]:
+    l_lbl, l_prb = st.session_state["hasil_terakhir"]["lstm"]
+    g_lbl, g_prb = st.session_state["hasil_terakhir"]["gru"]
+    st.caption(f"Hasil analisis terakhir — LSTM: Risiko {l_lbl} ({max(l_prb)*100:.1f}%) · GRU: Risiko {g_lbl} ({max(g_prb)*100:.1f}%)")
+
+if st.session_state["laporan_baru"]:
+    if st.button("Bersihkan Laporan Baru"):
+        st.session_state["laporan_baru"] = []
+        st.session_state["hasil_terakhir"] = None
+        st.rerun()
 
 # ==================== AREA UTAMA: DASHBOARD SIPAKAR-BNPB ====================
 dashboard_html = build_dashboard_html(st.session_state["laporan_baru"], sertakan_dummy=sertakan_awal)
